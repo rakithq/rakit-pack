@@ -84,8 +84,9 @@ RKPK_DESKTOP_API rkpk_result rkpk_desktop_files_get_functions(rkpk_file_function
  *
  * Its lookup callback records each path that the game loads or opens, with each
  * place where the library looks for the file, also when no file is there. A poll
- * gives the paths whose file changed, appeared or disappeared. So a new loose file
- * that replaces a file from a pack is a change, and its delete is one, too.
+ * gives the paths whose file changed, appeared or disappeared. So the poll reports a
+ * new loose file that replaces a file from a pack, and reports the path again when
+ * someone deletes the loose file.
  *
  * The watch does not report a file that the game never asked for. After a change,
  * the game can call rkpk_file_list again to find new files. The watch also does not
@@ -178,6 +179,10 @@ typedef void (*rkpk_desktop_changed_callback)(void* user_data, const char* path,
  * report. When more than one place of a path changed, for example in two sources,
  * one poll gives the path one time. When the game uses two paths for one file, for
  * example `a.txt` and `/a.txt`, the poll gives both.
+ *
+ * When a load of a changed file gives RKPK_ERROR_FILE_READ, the game must try again
+ * later: another program can still have the file locked, and the end of a lock is no
+ * change of the file.
  *
  * The poll first collects all paths, and then calls the game. One poll runs at a
  * time: a poll from `callback`, or from another thread while a poll runs, does

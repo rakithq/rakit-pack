@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstddef>
+#include <cstdint> // IWYU pragma: keep (for Windows)
 #include <cstdlib>
 #include <mutex>
 #include <span>
@@ -29,27 +30,62 @@ namespace {
 // Between the path and the place of a record.
 constexpr char separator = '\0';
 
-bool is_folder(std::string_view place) noexcept {
-    const NativePath name(place);
-    if (name.get() == nullptr) {
-        return false;
-    }
 #ifdef _WIN32
-    const DWORD attributes = GetFileAttributesW(name.get());
-    return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-#else
-    struct stat status{};
-    return stat(name.get(), &status) == 0 && S_ISDIR(status.st_mode);
-#endif
+
+// The state of the file behind a link. The attributes of a link are the ones of the
+// link itself, but a load opens the file behind it. A link to a folder, or to no
+// file, does not open here, so it gives no file.
+FileStamp stamp_link_target(const NativePath& name) noexcept {
+    HANDLE file = CreateFileW(name.get(), FILE_READ_ATTRIBUTES,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        return {};
+    }
+    BY_HANDLE_FILE_INFORMATION data{};
+    const bool has_data = GetFileInformationByHandle(file, &data) != 0;
+    CloseHandle(file);
+    if (!has_data) {
+        return {};
+    }
+    const std::uint64_t time = (std::uint64_t{data.ftLastWriteTime.dwHighDateTime} << 32U) |
+                               data.ftLastWriteTime.dwLowDateTime;
+    return FileStamp{
+        .exists = true,
+        .time = static_cast<std::int64_t>(time),
+        .size = (std::uint64_t{data.nFileSizeHigh} << 32U) | data.nFileSizeLow,
+    };
 }
+
+#endif
 
 } // namespace
 
 FileStamp stamp_loose_file(void* /*user_data*/, std::string_view place) noexcept {
     const FileStamp stamp = stamp_file(place);
-    // A folder has a new time of change for each new file in it. Most places have no
-    // file, so the second question to the operating system is rare.
-    return stamp.exists && is_folder(place) ? FileStamp() : stamp;
+    if (!stamp.exists) {
+        return stamp;
+    }
+    const NativePath name(place);
+    if (name.get() == nullptr) {
+        return stamp;
+    }
+    // A folder has a new time of change for each new file in it, so it must count as
+    // no file. The stamp does not tell that it is one, so each place with a file
+    // costs a second question to the operating system.
+#ifdef _WIN32
+    const DWORD attributes = GetFileAttributesW(name.get());
+    if (attributes == INVALID_FILE_ATTRIBUTES) {
+        return stamp;
+    }
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        return {};
+    }
+    return (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 ? stamp_link_target(name) : stamp;
+#else
+    struct stat status{};
+    return stat(name.get(), &status) == 0 && S_ISDIR(status.st_mode) ? FileStamp() : stamp;
+#endif
 }
 
 LooseFileWatch::LooseFileWatch(StampFunction stamp, void* stamp_user_data) noexcept
@@ -118,7 +154,9 @@ bool LooseFileWatch::collect(void* user_data, std::string_view record) noexcept 
     auto& self = *static_cast<LooseFileWatch*>(user_data);
     const std::string_view path = record.substr(0, record.find(separator));
     // More than one place of the path can have a change.
-    if (!std::ranges::contains(std::span(self.changed_, self.changed_count_), path)) {
+    const std::span<const std::string_view> changed(self.changed_, self.changed_count_);
+    // Not std::ranges::contains(): the library of Apple Clang 15 does not have it.
+    if (std::ranges::find(changed, path) == changed.end()) {
         self.changed_[self.changed_count_] = path;
         ++self.changed_count_;
     }

@@ -29,12 +29,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#else
-#include <time.h>
 #endif
 
 /* The host allocator, on the C heap. malloc does not take an alignment, so the
@@ -233,9 +232,13 @@ int main(int argc, char** argv) {
         loaded = show_file(context, argv[index]) && loaded;
     }
     fflush(stdout);
-    for (long frame = 0; frame < seconds * 60; ++frame) {
-        rkpk_desktop_watch_poll(watch, show_changed_file, context);
-        end_frame();
+    if (watch != NULL) {
+        /* A frame can take longer than its wait, so the clock tells the end. */
+        const time_t end = time(NULL) + seconds;
+        while (time(NULL) <= end) {
+            rkpk_desktop_watch_poll(watch, show_changed_file, context);
+            end_frame();
+        }
     }
     rkpk_context_destroy(context);
     rkpk_desktop_watch_destroy(watch);

@@ -211,6 +211,7 @@ rakit_add_test(rakit_pack_desktop_tests
         rakit_pack_desktop_family
         rakit_pack_core
         rakit_pack_test_host
+        rakit_test_new_counter
         Threads::Threads)
 
 # Many threads with one context, with files in memory and with the desktop file

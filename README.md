@@ -212,10 +212,11 @@ rkpk_desktop_watch_destroy(watch);
 ```
 
 A poll reports a file that changed, and also a new loose file that replaces a file
-from a pack, and its delete. A file counts as changed when it stays the same for
-100 ms, because an editor can write a file in more than one step. `load_again` can
-load the file directly, and other threads can load at the same time. The watch does
-not report a new file that the game never asked for.
+from a pack. It reports the path again when someone deletes the loose file. A file
+counts as changed when it stays the same for 100 ms, because an editor can write a
+file in more than one step. `load_again` can load the file directly, and other
+threads can load at the same time. The watch does not report a new file that the game
+never asked for.
 
 A poll asks the operating system for the state of each recorded file. A released game
 needs no watch. The sample shows a file again after each change, here for 60 seconds:

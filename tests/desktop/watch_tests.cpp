@@ -3,6 +3,7 @@
 #include "desktop/file_system.hpp"
 #include "desktop/loose_file_watch.hpp"
 #include "desktop_files.hpp"
+#include "global_new_counter.hpp"
 #include "made_pack.hpp"
 #include "rakit_pack.h"
 #include "rakit_pack_desktop.h"
@@ -13,6 +14,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -376,6 +378,28 @@ TEST_CASE("watch takes a folder as no file") {
     CHECK(game.settle() == Paths{"levels"});
 }
 
+TEST_CASE("watch sees a change of the file behind a link") {
+    const TemporaryFolder folder("watch_link");
+    static_cast<void>(folder.write(u8"target.txt", "old"));
+    const std::filesystem::path root(folder.path());
+    std::error_code error;
+    std::filesystem::create_symlink("target.txt", root / "link.txt", error);
+    if (error) {
+        std::printf("note: the system makes no link (%s), so there is no test\n",
+                    error.message().c_str());
+        return;
+    }
+    DesktopHost game(folder.path());
+    CHECK(game.host().load("link.txt").text == "old");
+    CHECK(game.settle().empty());
+
+    static_cast<void>(folder.write(u8"target.txt", "the new text"));
+    CHECK(game.settle() == Paths{"link.txt"});
+    CHECK(std::filesystem::remove(root / "target.txt", error));
+    CHECK(game.settle() == Paths{"link.txt"});
+    CHECK(game.host().load("link.txt").result == RKPK_ERROR_NOT_FOUND);
+}
+
 #ifdef _WIN32
 TEST_CASE("watch sees a file at a place with the prefix for long paths") {
     const TemporaryFolder folder("watch_prefix");
@@ -413,6 +437,17 @@ TEST_CASE("watch functions report a changed file to the game") {
         CHECK(std::chrono::steady_clock::now() - start >= milliseconds(100));
     }
     CHECK(rkpk_desktop_watch_destroy(watch) == RKPK_OK);
+}
+
+TEST_CASE("watch takes its memory from the C heap and not from the operator new of the game") {
+    const std::size_t before = rakit::test::global_new_calls();
+    rkpk_desktop_watch* watch = nullptr;
+    REQUIRE(rkpk_desktop_watch_create(&watch) == RKPK_OK);
+    rkpk_lookup lookup{};
+    CHECK(rkpk_desktop_watch_get_lookup(watch, &lookup) == RKPK_OK);
+    lookup.callback(lookup.user_data, "a.txt", 5, "data/a.txt", 10);
+    CHECK(rkpk_desktop_watch_destroy(watch) == RKPK_OK);
+    CHECK(rakit::test::global_new_calls() == before);
 }
 
 TEST_CASE("watch functions reject null") {

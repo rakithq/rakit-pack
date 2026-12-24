@@ -3,7 +3,9 @@
 #include "rakit_pack_desktop.h"
 
 #include <chrono>
-#include <new>
+#include <cstdlib>
+#include <memory>
+#include <new> // IWYU pragma: keep (placement new)
 
 struct rkpk_desktop_watch {
     rakit::pack::desktop::LooseFileWatch files;
@@ -13,13 +15,19 @@ extern "C" rkpk_result rkpk_desktop_watch_create(rkpk_desktop_watch** out_watch)
     if (out_watch == nullptr) {
         return RKPK_ERROR_INVALID_ARGUMENT;
     }
-    *out_watch = new (std::nothrow) rkpk_desktop_watch;
-    return *out_watch != nullptr ? RKPK_OK : RKPK_ERROR_OUT_OF_MEMORY;
+    // From the C heap, as all memory of the desktop part: a game can replace the
+    // global operator new.
+    void* memory = std::malloc(sizeof(rkpk_desktop_watch));
+    *out_watch = memory != nullptr ? ::new (memory) rkpk_desktop_watch : nullptr;
+    return memory != nullptr ? RKPK_OK : RKPK_ERROR_OUT_OF_MEMORY;
 }
 
 // NOLINTNEXTLINE(misc-const-correctness): the public header gives the type of the handle.
 extern "C" rkpk_result rkpk_desktop_watch_destroy(rkpk_desktop_watch* watch) {
-    delete watch;
+    if (watch != nullptr) {
+        std::destroy_at(watch);
+        std::free(watch);
+    }
     return RKPK_OK;
 }
 

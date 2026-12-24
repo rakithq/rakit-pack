@@ -21,7 +21,16 @@ FetchContent_Declare(rakit_audio
     URL https://github.com/rakithq/rakit-audio/archive/refs/tags/v0.4.0.tar.gz
     URL_HASH SHA256=2e5514a10a395dcbade0611a3461017ccbb48161ad752b2370bf6754197da491
     EXCLUDE_FROM_ALL SYSTEM)
+# Their folders inherit the compile options of this one. A newer compiler can have a new
+# warning for a released version, so warnings are errors only in the code of Rakit Pack.
+get_directory_property(_compile_options COMPILE_OPTIONS)
+set(_library_options "${_compile_options}")
+list(REMOVE_ITEM _library_options -Werror /WX)
+set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_library_options}")
+set(RAKIT_WARNINGS_AS_ERRORS OFF)
 FetchContent_MakeAvailable(rakit_ui rakit_audio)
+unset(RAKIT_WARNINGS_AS_ERRORS)
+set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_compile_options}")
 
 # The pack is in a folder of its own, because the loose files go next to it.
 set(_sample_folder "${CMAKE_CURRENT_BINARY_DIR}")

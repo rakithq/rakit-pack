@@ -18,7 +18,8 @@ Options:
 - A. Use a library such as [zstd](https://github.com/facebook/zstd) or
   [LZ4](https://github.com/lz4/lz4). It would be the first third-party code in
   the library.
-- B. Write an own decompressor.
+- B. Write our own decompressor. It would be much code that must be safe with
+  damaged bytes.
 - C. No compression now, but a field for it in the format.
 
 ## Decision

@@ -1,4 +1,4 @@
-# 7. An own pack format
+# 7. Our own pack format
 
 Status: accepted (2026-12-24)
 
@@ -16,7 +16,7 @@ Options:
 - B. The simple formats of old games, for example the PAK format of
   [Quake](https://github.com/id-Software/Quake/blob/master/WinQuake/common.c). A
   reader is very small.
-- C. An own format with only the parts that the library needs.
+- C. Our own format with only the parts that the library needs.
 
 [The ZIP format](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT)
 has the names and sizes of a file in two places, which can disagree. The names

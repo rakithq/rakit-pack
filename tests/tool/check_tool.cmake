@@ -2,7 +2,7 @@
 # codes. Windows and Linux both run this test, so it also shows that they make
 # the same pack. Use: cmake -DTOOL=... -DPACKS=... -DWORK=... -P check_tool.cmake
 
-# Runs the tool with the arguments after `exit_code`, and checks the exit code.
+# Runs the tool with the arguments after `expected_exit_code`, and checks the exit code.
 # Gives the normal output in `output` and the error output in `problems`.
 macro(run_tool expected_exit_code)
     execute_process(COMMAND "${TOOL}" ${ARGN}

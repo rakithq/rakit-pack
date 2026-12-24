@@ -137,7 +137,7 @@ enum {
     RKPK_ERROR_INVALID_PACK = 9,
     /**
      * @brief A pack has a format version or a compression that this library
-     * does not know: the library is too old for the pack.
+     * does not know, for example because the library is older than the pack.
      */
     RKPK_ERROR_UNSUPPORTED_PACK = 10,
     /** @brief The bytes of a file in a pack are damaged. */
@@ -198,9 +198,9 @@ typedef struct rkpk_allocator {
  * ready-made functions for the desktop.
  *
  * A place tells these functions where a file is, for example
- * `game/data/a.txt` or `game/base.rkpk`. For a file in a folder source, it is the place of the
- * source, a `/` and the path of the file in the folder. The library puts no
- * `/` there when the place of the source ends with `/` or `\`.
+ * `game/data/a.txt` or `game/base.rkpk`. For a file in a folder source, it is
+ * the place of the source, a `/` and the path of the file in the folder. The
+ * library puts no `/` there when the place of the source ends with `/` or `\`.
  *
  * The library calls these functions only during a call of the host, on the
  * thread of that call. They must not call functions of the same context.
@@ -336,9 +336,9 @@ typedef struct rkpk_source_desc {
     rkpk_source_kind kind;
     /**
      * @brief The place of the source, for the host file functions, for example
-     * `game/data` or `game/base.rkpk`. It has 1 to RKPK_MAX_PLACE_LENGTH bytes, with no
-     * terminating zero. The path rules do not apply to it. The library copies
-     * the text.
+     * `game/data` or `game/base.rkpk`. It has 1 to RKPK_MAX_PLACE_LENGTH bytes,
+     * with no terminating zero. The path rules do not apply to it. The library
+     * copies the text.
      */
     const char* place;
     /** @brief The length of `place` in bytes. */

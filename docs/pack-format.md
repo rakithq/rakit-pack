@@ -150,9 +150,11 @@ the same files in a folder.
 It ignores these files and folders, and shows them:
 
 - names that start with a dot,
-- names that end with `.rkpk`,
+- names that end with `.rkpk`, also with uppercase letters,
 - links to folders, and junctions on Windows,
-- the pack itself, when it is in the folder and has another name.
+- the pack itself, when it is in the folder and has another name. When the file
+  there is not a pack, the tool makes no pack, because it would replace a game
+  file.
 
 It refuses these names, shows all of them, and then makes no pack:
 
@@ -177,10 +179,14 @@ temporary file is `.rakit-pack-0.tmp`, or a higher number. When the tool is
 stopped in the middle, this file can stay. It is safe to delete, and `make`
 ignores it.
 
+When a game has the old pack open, Windows can refuse to replace it. The tool
+then shows the problem, and the old pack stays. When the name of the pack is a link, the
+link stays, and the pack that it points to is replaced.
+
 ## Changes of the format
 
 Before version 1.0 of the library, a new version can need a new format version,
 and then new packs. From 1.0, the library reads all format versions of the
-releases since 1.0. The reasons for an own format are in [ADR
-0007](adr/0007-own-pack-format.md), and the reasons for no compression are in
-[ADR 0008](adr/0008-no-compression-in-the-first-version.md).
+releases since 1.0. The reasons for our own format are in
+[ADR 0007](adr/0007-own-pack-format.md), and the reasons for no compression are
+in [ADR 0008](adr/0008-no-compression-in-the-first-version.md).

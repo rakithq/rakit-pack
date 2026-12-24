@@ -21,7 +21,8 @@ struct FolderScan {
 };
 
 // Finds all files of `folder`. It ignores the file `pack`, which can be a pack
-// that an earlier run put into the folder.
+// that an earlier run put into the folder. When `pack` is another file of the
+// folder, that is a problem.
 [[nodiscard]] FolderScan scan_folder(const std::filesystem::path& folder,
                                      const std::filesystem::path& pack);
 

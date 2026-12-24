@@ -107,8 +107,8 @@ add_library(rakit_pack_test_host STATIC support/test_host.cpp)
 target_include_directories(rakit_pack_test_host PUBLIC support)
 target_link_libraries(rakit_pack_test_host PUBLIC rakit::pack)
 
-# Main seam: the public C API, used the way a host uses it. The tests take only
-# the checksum from the core, to make broken packs.
+# Main seam: the public C API, used the way a host uses it. To make
+# broken packs, the tests take the checksum and the byte order from the core.
 rakit_add_test(rakit_pack_capi_tests
     SOURCES
         capi/build_options_tests.cpp

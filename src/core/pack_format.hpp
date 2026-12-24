@@ -10,7 +10,7 @@ namespace rakit::pack::format {
 
 inline constexpr std::string_view mark = "RKPK";
 inline constexpr std::uint32_t version = 1;
-// Each file and the file list start at a multiple of this position.
+// Each file and the file list start at a multiple of this number.
 inline constexpr std::uint64_t alignment = 64;
 inline constexpr std::uint16_t no_compression = 0;
 

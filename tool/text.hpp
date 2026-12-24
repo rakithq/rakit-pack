@@ -23,4 +23,8 @@ namespace rakit::pack::tool {
 // is not valid UTF-8, so that a file name cannot control the terminal.
 [[nodiscard]] std::string printable(std::string_view text);
 
+// The text with lowercase ASCII letters. Windows compares more letters, but
+// its table for them depends on the disk.
+[[nodiscard]] std::string ascii_lowercase(std::string_view text);
+
 } // namespace rakit::pack::tool

@@ -27,6 +27,8 @@ int run(std::span<const std::string> arguments) {
     const ToolResult result = run_tool(arguments);
     // When the output is closed, there is no place to show that.
     static_cast<void>(std::fputs(result.output.c_str(), stdout));
+    // A build log has both outputs in one file. Keep them in their order there.
+    static_cast<void>(std::fflush(stdout));
     static_cast<void>(std::fputs(result.problems.c_str(), stderr));
     return result.exit_code;
 }
@@ -53,7 +55,6 @@ int wmain(int argc, wchar_t** argv) {
     const UINT old_character_set = GetConsoleOutputCP();
     SetConsoleOutputCP(CP_UTF8);
     const int exit_code = run(arguments);
-    static_cast<void>(std::fflush(stdout));
     SetConsoleOutputCP(old_character_set);
     return exit_code;
 }

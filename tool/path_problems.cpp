@@ -2,6 +2,7 @@
 
 #include "core/utf8.hpp"
 #include "rakit_pack.h"
+#include "text.hpp"
 
 #include <algorithm>
 #include <array>
@@ -16,18 +17,6 @@
 
 namespace rakit::pack::tool {
 namespace {
-
-// The text with lowercase ASCII letters. Windows compares more letters, but
-// its table for them depends on the disk.
-std::string lowercase(std::string_view text) {
-    std::string result(text);
-    for (char& character : result) {
-        if (character >= 'A' && character <= 'Z') {
-            character = static_cast<char>(character - 'A' + 'a');
-        }
-    }
-    return result;
-}
 
 bool is_control_character(char character) noexcept {
     constexpr unsigned char first_printable = 0x20;
@@ -46,7 +35,7 @@ bool is_device_name(std::string_view name) {
     constexpr auto numbers = std::to_array<std::string_view>(
         {"1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"});
     name = name.substr(0, name.find('.'));
-    const std::string base = lowercase(name.substr(0, name.find_last_not_of(' ') + 1));
+    const std::string base = ascii_lowercase(name.substr(0, name.find_last_not_of(' ') + 1));
     if (std::ranges::find(devices, base) != devices.end()) {
         return true;
     }
@@ -129,7 +118,7 @@ void find_equal_paths(std::span<const std::string> paths, std::vector<Problem>& 
         });
     };
     for (const std::string& path : paths) {
-        const auto [first, is_new] = files.emplace(lowercase(path), path);
+        const auto [first, is_new] = files.emplace(ascii_lowercase(path), path);
         if (!is_new) {
             add_problem(path, first->second);
         }
@@ -140,7 +129,7 @@ void find_equal_paths(std::span<const std::string> paths, std::vector<Problem>& 
             if (step.size() == path.size() || !seen.insert(step).second) {
                 continue;
             }
-            if (const auto file = files.find(lowercase(step)); file != files.end()) {
+            if (const auto file = files.find(ascii_lowercase(step)); file != files.end()) {
                 add_problem(step, file->second);
             }
         }

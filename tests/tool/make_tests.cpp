@@ -1,7 +1,10 @@
 // Tests of `rakit-pack make` with real folders: the pack, the output and the
 // exit code.
 #include "core/error.hpp"
+#include "core/host_file.hpp"
 #include "make_command.hpp"
+#include "rakit_pack.h"
+#include "rakit_pack_desktop.h"
 #include "rakit_test.hpp"
 #include "stored_packs.hpp"
 #include "temporary_folder.hpp"
@@ -27,6 +30,7 @@
 #endif
 
 using rakit::pack::Error;
+using rakit::pack::HostFile;
 using rakit::pack::tool::check_pack;
 using rakit::pack::tool::run_tool;
 using rakit::pack::tool::ToolResult;
@@ -109,6 +113,29 @@ TEST_CASE("make does not touch the temporary file of another run") {
     CHECK(names_in(out.path()) == ".rakit-pack-0.tmp base.rkpk");
 }
 
+// Windows can refuse to replace an open file. The game must then still have a
+// complete pack.
+TEST_CASE("make gives the new pack or keeps the old one while a game has it open") {
+    const TemporaryFolder data("make_data");
+    const TemporaryFolder out("make_out");
+    write(data, "a.txt", "text");
+    const std::string pack = out.write(u8"base.rkpk", read_packs_file("version-1.rkpk"));
+    rkpk_file_functions files{};
+    files.struct_size = sizeof(files);
+    REQUIRE(rkpk_desktop_files_get_functions(&files) == RKPK_OK);
+    ToolResult result;
+    {
+        const auto open_pack = HostFile::open(files, pack);
+        REQUIRE(open_pack.has_value());
+        result = make(data.path(), pack);
+    }
+    const bool is_old = read(pack) == read_packs_file("version-1.rkpk");
+    CHECK(is_old == (result.exit_code == 1));
+    CHECK(is_old == result.problems.contains("cannot replace the old pack: "));
+    CHECK(read(pack).starts_with("RKPK"));
+    CHECK(names_in(out.path()) == "base.rkpk");
+}
+
 TEST_CASE("make takes names with letters that are not ASCII") {
     const TemporaryFolder data("make_data");
     const TemporaryFolder out("make_out");
@@ -136,6 +163,7 @@ TEST_CASE("make ignores hidden names, packs and links to folders, and shows them
     write(data, "sub/.hidden", "text");
     write(data, ".git/config", "text");
     write(data, "old.rkpk", "text");
+    write(data, "other/OLD.RKPK", "text");
     write(data, "sub/dir.rkpk/a.txt", "text");
     write(data, "not.rkpk.txt", "text");
     std::error_code error;
@@ -148,6 +176,7 @@ TEST_CASE("make ignores hidden names, packs and links to folders, and shows them
     CHECK(result.exit_code == 0);
     CHECK(result.output == "ignored: .git: the name starts with a dot\n"
                            "ignored: old.rkpk: the name ends with .rkpk\n"
+                           "ignored: other/OLD.RKPK: the name ends with .rkpk\n"
                            "ignored: sub/.hidden: the name starts with a dot\n"
                            "ignored: sub/dir.rkpk: the name ends with .rkpk\n" +
                                link + pack + ": 2 files, 305 bytes\n");
@@ -183,6 +212,19 @@ TEST_CASE("make ignores the pack itself when its name does not end with .rkpk") 
     CHECK(read(pack) == first);
 }
 
+// With a mistake in the command line, the pack has the name of a game file.
+TEST_CASE("make does not replace a file of the folder that is not a pack") {
+    const TemporaryFolder data("make_data");
+    write(data, "a.txt", "text");
+    write(data, "level.txt", "the only copy");
+    const ToolResult result = make(data.path(), data.path() + "/level.txt");
+    CHECK(result.exit_code == 1);
+    CHECK(result.problems == "rakit-pack: level.txt: the pack would replace this file\n"
+                             "rakit-pack: no pack was made\n");
+    CHECK(read(data.path() + "/level.txt") == "the only copy");
+    CHECK(names_in(data.path()) == "a.txt level.txt");
+}
+
 TEST_CASE("make gives a problem for a folder that is not there") {
     const TemporaryFolder out("make_out");
     const std::string folder = out.path() + "/none";
@@ -206,7 +248,7 @@ TEST_CASE("make gives a problem for a folder with a too long name") {
     const ToolResult result = make(folder, out.path() + "/base.rkpk");
     CHECK(result.exit_code == 1);
     CHECK(result.problems == "rakit-pack: " + folder +
-                                 ": the name of the folder is longer than 4096 bytes\n"
+                                 ": the full name of the folder is longer than 4096 bytes\n"
                                  "rakit-pack: no pack was made\n");
     CHECK(names_in(out.path()).empty());
 }
@@ -221,11 +263,12 @@ TEST_CASE("make gives a problem when it cannot write the pack") {
                                          "/none/base.rkpk: cannot write the pack: "));
     CHECK(no_folder.problems.ends_with("\nrakit-pack: no pack was made\n"));
 
-    // The new pack is ready, but a folder is in its place.
+    // A folder is in the place of the pack.
     write(out, "base.rkpk/a.txt", "text");
     const ToolResult no_place = make(data.path(), out.path() + "/base.rkpk");
     CHECK(no_place.exit_code == 1);
-    CHECK(no_place.problems.contains("/base.rkpk: cannot replace the old pack: "));
+    CHECK(
+        no_place.problems.contains("/base.rkpk: the pack cannot replace this, it is not a file\n"));
     CHECK(names_in(out.path()) == "base.rkpk");
     CHECK(read(out.path() + "/base.rkpk/a.txt") == "text");
     CHECK(make(data.path(), "").exit_code == 1);
@@ -239,8 +282,9 @@ TEST_CASE("make shows all bad names and keeps the old pack") {
     write(out, "base.rkpk", "an old pack");
     write(data, "a?.txt", "text");
     write(data, "aux/a.txt", "text");
-    write(data, "b.txt", "text");
-    write(data, "B.txt", "text");
+    std::error_code error;
+    std::filesystem::create_symlink("none.txt", native(data.path()) / "broken", error);
+    REQUIRE(!error);
     write(data, "end./a.txt", "text");
     write(data, "good.txt", "text");
     write(data, ".hidden", "text");
@@ -251,13 +295,51 @@ TEST_CASE("make shows all bad names and keeps the old pack") {
     // A name must not send commands to the terminal.
     CHECK(result.problems == "rakit-pack: a?.txt: the name has the character ?\n"
                              "rakit-pack: aux: the name is a device name of Windows\n"
-                             "rakit-pack: b.txt: differs from B.txt only in uppercase and "
-                             "lowercase letters\n"
+                             "rakit-pack: broken: a link to a file that is not there\n"
                              "rakit-pack: end.: the name ends with a dot\n"
                              "rakit-pack: red\\x1B[31m: the name has a control character\n"
                              "rakit-pack: no pack was made\n");
     CHECK(read(out.path() + "/base.rkpk") == "an old pack");
     CHECK(names_in(out.path()) == "base.rkpk");
+}
+
+// A "\" is a normal letter in a name here, but the library takes it as the end
+// of a folder of Windows.
+TEST_CASE("make reads the files of a folder with a name that ends with a backslash") {
+    const TemporaryFolder data("make_data");
+    const TemporaryFolder out("make_out");
+    write(data, "folder\\/a.txt", "right");
+    write(data, "folder\\a.txt", "wrong");
+    const std::string pack = out.path() + "/base.rkpk";
+    CHECK(make(data.path() + "/folder\\", pack).exit_code == 0);
+    CHECK(read(pack).contains("right"));
+}
+
+TEST_CASE("make replaces the pack that a link points to, and keeps the link") {
+    const TemporaryFolder data("make_data");
+    const TemporaryFolder out("make_out");
+    write(data, "a.txt", "text");
+    write(out, "real/base.rkpk", "an old pack");
+    const std::string link = out.path() + "/link.rkpk";
+    std::error_code error;
+    std::filesystem::create_symlink("real/base.rkpk", native(link), error);
+    REQUIRE(!error);
+    CHECK(make(data.path(), link).exit_code == 0);
+    CHECK(std::filesystem::is_symlink(native(link), error));
+    CHECK(read(out.path() + "/real/base.rkpk").starts_with("RKPK"));
+    CHECK(names_in(out.path()) == "link.rkpk real");
+    CHECK(names_in(out.path() + "/real") == "base.rkpk");
+}
+
+TEST_CASE("make does not replace a pipe") {
+    const TemporaryFolder data("make_data");
+    const TemporaryFolder out("make_out");
+    write(data, "a.txt", "text");
+    const std::string pipe = out.path() + "/pipe";
+    REQUIRE(mkfifo(pipe.c_str(), S_IRUSR | S_IWUSR) == 0);
+    CHECK(make(data.path(), pipe).exit_code == 1);
+    std::error_code error;
+    CHECK(std::filesystem::is_fifo(native(pipe), error));
 }
 
 // A limit for the size of a file stands for a full disk.
@@ -284,18 +366,25 @@ TEST_CASE("make keeps the old pack when a write fails") {
     CHECK(names_in(out.path()) == "base.rkpk");
 }
 
-TEST_CASE("make refuses a pipe and a link to nothing") {
+TEST_CASE("make refuses a pipe and a link that leads to no file") {
     const TemporaryFolder data("make_data");
     const TemporaryFolder out("make_out");
     std::error_code error;
     std::filesystem::create_symlink("none.txt", native(data.path()) / "link", error);
     REQUIRE(!error);
+    std::filesystem::create_symlink("loop", native(data.path()) / "loop", error);
+    REQUIRE(!error);
     REQUIRE(mkfifo((data.path() + "/pipe").c_str(), S_IRUSR | S_IWUSR) == 0);
     const ToolResult result = make(data.path(), out.path() + "/base.rkpk");
     CHECK(result.exit_code == 1);
+    const std::string no_status =
+        std::make_error_code(std::errc::too_many_symbolic_link_levels).message();
     CHECK(result.problems == "rakit-pack: link: a link to a file that is not there\n"
-                             "rakit-pack: pipe: not a file or a folder\n"
-                             "rakit-pack: no pack was made\n");
+                             "rakit-pack: loop: cannot read the file: " +
+                                 no_status +
+                                 "\n"
+                                 "rakit-pack: pipe: not a file or a folder\n"
+                                 "rakit-pack: no pack was made\n");
     CHECK(names_in(out.path()).empty());
 }
 

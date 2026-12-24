@@ -91,6 +91,16 @@ std::filesystem::path to_path(std::string_view text) {
     return {std::u8string(text.begin(), text.end())};
 }
 
+std::string ascii_lowercase(std::string_view text) {
+    std::string result(text);
+    for (char& character : result) {
+        if (character >= 'A' && character <= 'Z') {
+            character = static_cast<char>(character - 'A' + 'a');
+        }
+    }
+    return result;
+}
+
 std::string printable(std::string_view text) {
     constexpr std::string_view digits = "0123456789ABCDEF";
     constexpr unsigned int digit_count = 16;

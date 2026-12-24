@@ -130,12 +130,55 @@ std::optional<Problem> write_pack(const std::string& folder, std::span<const std
     return std::nullopt;
 }
 
+// The place of the folder for the library. The library joins the place and a
+// path itself. With a full name and a "/" at the end, it cannot find another
+// folder than the scan: "C:" is the working folder of a drive, and "C:/a.txt"
+// is not in it.
+std::expected<std::string, std::string> library_place(const std::string& folder) {
+    std::error_code error;
+    const std::filesystem::path full = std::filesystem::absolute(to_path(folder), error);
+    if (error) {
+        return std::unexpected("cannot read the folder: " + error.message());
+    }
+    std::string place = to_utf8(full / "");
+    if (place.size() > RKPK_MAX_PLACE_LENGTH) {
+        return std::unexpected("the full name of the folder is longer than " +
+                               std::to_string(RKPK_MAX_PLACE_LENGTH) + " bytes");
+    }
+    return place;
+}
+
+// The file that the new pack replaces, or a new name. A link stays, and the
+// pack that it points to gets the new bytes.
+std::expected<std::filesystem::path, std::string> replaced_place(const std::string& pack) {
+    std::filesystem::path place = to_path(pack);
+    std::error_code error;
+    const std::filesystem::file_type type = std::filesystem::status(place, error).type();
+    if (type == std::filesystem::file_type::not_found) {
+        return place;
+    }
+    if (type == std::filesystem::file_type::regular) {
+        if (std::filesystem::is_symlink(place, error)) {
+            place = std::filesystem::canonical(place, error);
+        }
+        if (!error) {
+            return place;
+        }
+    }
+    return std::unexpected(error ? "cannot write the pack: " + error.message()
+                                 : "the pack cannot replace this, it is not a file");
+}
+
 // Makes the pack at `pack`, and gives its size in `out_size`.
 std::optional<Problem> write_and_replace(const std::string& folder,
                                          std::span<const std::string> files,
                                          const std::string& pack, std::uint64_t& out_size) {
-    const std::filesystem::path place = to_path(pack);
-    std::expected<TemporaryFile, std::error_code> file = TemporaryFile::create(place.parent_path());
+    const std::expected<std::filesystem::path, std::string> place = replaced_place(pack);
+    if (!place) {
+        return Problem{.path = pack, .reason = place.error()};
+    }
+    std::expected<TemporaryFile, std::error_code> file =
+        TemporaryFile::create(place->parent_path());
     if (!file) {
         return Problem{.path = pack, .reason = "cannot write the pack: " + file.error().message()};
     }
@@ -149,8 +192,8 @@ std::optional<Problem> write_and_replace(const std::string& folder,
             .reason = "cannot write the pack: " + closed.error().message(),
         };
     }
-    // This finds a disk that lost bytes, and a mistake of the writer, before the
-    // old pack is gone.
+    // This finds a mistake of the writer, and bytes that did not get into the
+    // file, before the old pack is gone.
     if (const auto checked = check_pack(file->path(), files); !checked) {
         return Problem{
             .path = pack,
@@ -158,7 +201,7 @@ std::optional<Problem> write_and_replace(const std::string& folder,
                       std::string(error_text(checked.error())),
         };
     }
-    if (const auto replaced = file->replace(place); !replaced) {
+    if (const auto replaced = file->replace(*place); !replaced) {
         return Problem{
             .path = pack,
             .reason = "cannot replace the old pack: " + replaced.error().message(),
@@ -195,12 +238,9 @@ std::expected<void, Error> check_pack(const std::filesystem::path& place,
 }
 
 ToolResult make_pack(const std::string& folder, const std::string& pack) {
-    if (folder.size() > RKPK_MAX_PLACE_LENGTH) {
-        const Problem problem{
-            .path = folder,
-            .reason = "the name of the folder is longer than " +
-                      std::to_string(RKPK_MAX_PLACE_LENGTH) + " bytes",
-        };
+    const std::expected<std::string, std::string> place = library_place(folder);
+    if (!place) {
+        const Problem problem{.path = folder, .reason = place.error()};
         return {
             .exit_code = exit_problem,
             .output = {},
@@ -217,7 +257,7 @@ ToolResult make_pack(const std::string& folder, const std::string& pack) {
     }
     std::uint64_t size = 0;
     if (scan.problems.empty()) {
-        if (const auto problem = write_and_replace(folder, scan.files, pack, size)) {
+        if (const auto problem = write_and_replace(*place, scan.files, pack, size)) {
             scan.problems.push_back(*problem);
         }
     }

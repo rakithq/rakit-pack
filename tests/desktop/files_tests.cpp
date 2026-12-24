@@ -13,17 +13,22 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <ios>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <winioctl.h>
 #else
 #include <sys/stat.h>
 #include <unistd.h>
@@ -80,6 +85,38 @@ void create_folder(const TemporaryFolder& folder, std::u8string_view name) {
     CHECK(!error);
 }
 
+// The path of the operating system for a UTF-8 text.
+std::filesystem::path native_path(std::string_view utf8) {
+    return {std::u8string(utf8.begin(), utf8.end())};
+}
+
+// Writes a file with a hole between the texts at the given positions, so that a
+// large file takes almost no space on the disk. Gives its place.
+std::string
+write_with_holes(const TemporaryFolder& folder, std::u8string_view name,
+                 std::initializer_list<std::pair<std::uint64_t, std::string_view>> texts) {
+    std::string place = folder.write(name, "");
+#ifdef _WIN32
+    // Without this, NTFS writes zeros into the hole.
+    HANDLE handle = CreateFileW(native_path(place).c_str(), GENERIC_WRITE, 0, nullptr,
+                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    CHECK(handle != INVALID_HANDLE_VALUE);
+    DWORD ignored = 0;
+    const bool is_sparse =
+        DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &ignored, nullptr) != 0;
+    CloseHandle(handle);
+    CHECK(is_sparse);
+#endif
+    std::fstream file(native_path(place), std::ios::in | std::ios::out | std::ios::binary);
+    for (const auto& [position, text] : texts) {
+        file.seekp(static_cast<std::streamoff>(position));
+        file << text;
+    }
+    file.close();
+    CHECK(file.good());
+    return place;
+}
+
 // An open file of the desktop file functions, closed at the end.
 class DesktopFile {
   public:
@@ -103,13 +140,16 @@ class DesktopFile {
     [[nodiscard]] std::string read(std::uint64_t position, std::size_t size) const {
         std::string text(size, '?');
         std::size_t count = 0;
-        const rkpk_result result =
-            functions_.read(functions_.user_data, file_, position, text.data(), size, &count);
+        const rkpk_result result = read_into(position, text.data(), size, count);
         if (result != RKPK_OK) {
             return "<error " + std::to_string(result) + ">";
         }
         text.resize(count);
         return text;
+    }
+    [[nodiscard]] rkpk_result read_into(std::uint64_t position, char* buffer, std::size_t size,
+                                        std::size_t& count) const {
+        return functions_.read(functions_.user_data, file_, position, buffer, size, &count);
     }
 
   private:
@@ -119,6 +159,58 @@ class DesktopFile {
     // After the values that the open sets.
     rkpk_result result_;
 };
+
+constexpr std::size_t block_size = 4096;
+constexpr std::size_t block_count = 64;
+
+// A block with its own character in all its bytes, so that a read from a wrong
+// position or a wrong file shows.
+std::string numbered_block(char first, std::size_t index) {
+    std::string block(block_size, static_cast<char>(first + static_cast<char>(index)));
+    return block;
+}
+
+std::string numbered_blocks(char first) {
+    std::string text;
+    for (std::size_t index = 0; index < block_count; ++index) {
+        text += numbered_block(first, index);
+    }
+    return text;
+}
+
+// Reads a file of numbered_blocks(first) from many threads at the same time, and
+// gives the number of reads with wrong bytes.
+std::size_t wrong_reads_of_many_threads(const DesktopFile& file, char first, std::size_t rounds,
+                                        std::size_t thread_count = 8) {
+    std::atomic<std::size_t> wrong_reads{0};
+    std::vector<std::thread> threads;
+    threads.reserve(thread_count);
+    for (std::size_t thread = 0; thread < thread_count; ++thread) {
+        threads.emplace_back([&file, &wrong_reads, first, rounds, thread] {
+            for (std::size_t round = 0; round < rounds; ++round) {
+                const std::size_t index = ((round * 7) + (thread * 13)) % block_count;
+                if (file.read(index * block_size, block_size) != numbered_block(first, index)) {
+                    ++wrong_reads;
+                }
+            }
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+    return wrong_reads;
+}
+
+// Puts another file at `path`, which has numbered_blocks('0'), as a build that
+// saves a new pack does.
+void replace_blocks(const TemporaryFolder& folder, const std::string& path) {
+    const std::string next = folder.write(u8"next.bin", numbered_blocks('1'));
+    std::error_code error;
+    std::filesystem::rename(native_path(path), native_path(folder.path() + "/moved.bin"), error);
+    CHECK(!error);
+    std::filesystem::rename(native_path(next), native_path(path), error);
+    CHECK(!error);
+}
 
 } // namespace
 
@@ -370,6 +462,24 @@ TEST_CASE("desktop files leave no file open") {
     CHECK(level_after([&] { CHECK(host.result("a.txt") == RKPK_OK); }) < rounds / 2);
     CHECK(level_after([&] { CHECK(host.result("sound") == RKPK_ERROR_NOT_FOUND); }) < rounds / 2);
     CHECK(level_after([&] { CHECK(DesktopFile(device).result() == device_result); }) < rounds / 2);
+    const std::string blocks = folder.write(u8"blocks.bin", numbered_blocks('0'));
+    CHECK(level_after([&] {
+              CHECK(wrong_reads_of_many_threads(DesktopFile(blocks), '0', 20) == 0);
+          }) < rounds / 2);
+}
+
+// On Windows, each open file has more handles when many threads read it. One
+// thread needs only one.
+TEST_CASE("desktop files open no more handles for the reads of one thread") {
+    const TemporaryFolder folder("files_one_handle");
+    const DesktopFile file(folder.write(u8"a.txt", "text"));
+    REQUIRE(file.result() == RKPK_OK);
+    const std::size_t before = open_file_level();
+    for (int round = 0; round < 100; ++round) {
+        CHECK(file.read(0, 4) == "text");
+    }
+    // Another part of the program can open a few files too.
+    CHECK(open_file_level() < before + 10);
 }
 
 TEST_CASE("desktop files give a read error for a place with a zero byte") {
@@ -404,41 +514,101 @@ TEST_CASE("desktop files read at a position, up to the end of the file") {
     CHECK(file.read(std::numeric_limits<std::uint64_t>::max(), 5).empty());
 }
 
-// Each block of the file has its own number in all its bytes, so a read from
-// a wrong position shows.
 TEST_CASE("desktop files read one open file from many threads at the same time") {
-    constexpr std::size_t block_size = 4096;
-    constexpr std::size_t block_count = 64;
-    constexpr std::size_t thread_count = 8;
-    constexpr std::size_t rounds = 200;
-    const auto block = [](std::size_t index) {
-        return std::string(block_size, static_cast<char>('0' + index));
-    };
-    std::string text;
-    for (std::size_t index = 0; index < block_count; ++index) {
-        text += block(index);
-    }
     const TemporaryFolder folder("files_threads");
-    const DesktopFile file(folder.write(u8"blocks.bin", text));
+    const DesktopFile file(folder.write(u8"blocks.bin", numbered_blocks('0')));
     REQUIRE(file.result() == RKPK_OK);
 
-    std::atomic<std::size_t> wrong_reads{0};
-    std::vector<std::thread> threads;
-    threads.reserve(thread_count);
-    for (std::size_t thread = 0; thread < thread_count; ++thread) {
-        threads.emplace_back([&file, &wrong_reads, &block, thread] {
-            for (std::size_t round = 0; round < rounds; ++round) {
-                const std::size_t index = ((round * 7) + (thread * 13)) % block_count;
-                if (file.read(index * block_size, block_size) != block(index)) {
-                    ++wrong_reads;
-                }
-            }
+    CHECK(wrong_reads_of_many_threads(file, '0', 200) == 0);
+    // More threads than an open file has handles on Windows.
+    CHECK(wrong_reads_of_many_threads(file, '0', 200, 40) == 0);
+}
+
+TEST_CASE("desktop files read an empty file") {
+    const TemporaryFolder folder("files_empty");
+    const DesktopFile file(folder.write(u8"empty.bin", ""));
+    REQUIRE(file.result() == RKPK_OK);
+
+    CHECK(file.size() == 0);
+    CHECK(file.read(0, 5).empty());
+    CHECK(file.read(5, 5).empty());
+}
+
+TEST_CASE("desktop files read positions above 4 GiB") {
+    constexpr std::uint64_t limit = std::uint64_t{1} << 32U;
+    const TemporaryFolder folder("files_large");
+    const DesktopFile file(write_with_holes(
+        folder, u8"large.bin", {{0, "near"}, {limit - 3, "border"}, {limit + 100, "far"}}));
+    REQUIRE(file.result() == RKPK_OK);
+
+    CHECK(file.size() == limit + 103);
+    CHECK(file.read(0, 4) == "near");
+    CHECK(file.read(limit - 3, 6) == "border");
+    CHECK(file.read(limit + 100, 10) == "far");
+    CHECK(file.read(limit + 103, 10).empty());
+}
+
+// The buffer of the large read tells its state, so the test needs no clock: the
+// small read starts after the first byte came, and the last byte is not there
+// yet when it ends. When the small read has to wait, no round can show this.
+TEST_CASE("desktop files do a small read during a large read of the same open file") {
+    constexpr std::size_t large_size = std::size_t{256} << 20U;
+    constexpr int rounds = 20;
+    const TemporaryFolder folder("files_small_read");
+    const DesktopFile file(
+        write_with_holes(folder, u8"large.bin", {{0, "first"}, {large_size - 4, "last"}}));
+    REQUIRE(file.result() == RKPK_OK);
+
+    std::string buffer(large_size, '?');
+    // The system writes into the buffer while this thread looks at it.
+    const volatile char* first = buffer.data();
+    const volatile char* last = &buffer.back();
+    [[maybe_unused]] const std::size_t level = open_file_level();
+    bool is_during = false;
+    for (int round = 0; round < rounds && !is_during; ++round) {
+        buffer.front() = '?';
+        buffer.back() = '?';
+        std::atomic<bool> is_done{false};
+        bool is_right = false;
+        std::thread large([&] {
+            std::size_t count = 0;
+            is_right = file.read_into(0, buffer.data(), large_size, count) == RKPK_OK &&
+                       count == large_size;
+            is_done = true;
         });
+        while (*first == '?' && !is_done) {
+            std::this_thread::yield();
+        }
+        const std::string small = file.read(0, 5);
+        is_during = *last == '?';
+        large.join();
+#ifdef _WIN32
+        // The small read had a handle of its own: with a shared one, it can be
+        // lucky between two parts of the large read.
+        is_during = is_during && open_file_level() > level;
+#endif
+        CHECK(is_right);
+        CHECK(small == "first");
+        CHECK(buffer.ends_with("last"));
     }
-    for (std::thread& thread : threads) {
-        thread.join();
-    }
-    CHECK(wrong_reads == 0);
+    CHECK(is_during);
+}
+
+// The size of an open file is the one at its open, so a read can start after the
+// new end.
+TEST_CASE("desktop files read a file that another program made smaller") {
+    const TemporaryFolder folder("files_smaller");
+    const std::string path = folder.write(u8"digits.txt", "0123456789");
+    const DesktopFile file(path);
+    REQUIRE(file.result() == RKPK_OK);
+    std::error_code error;
+    std::filesystem::resize_file(native_path(path), 4, error);
+    REQUIRE(!error);
+
+    CHECK(file.read(0, 10) == "0123");
+    CHECK(file.read(2, 5) == "23");
+    CHECK(file.read(4, 5).empty());
+    CHECK(file.read(8, 2).empty());
 }
 
 TEST_CASE("desktop files let another program replace a file while it is open") {
@@ -458,6 +628,69 @@ TEST_CASE("desktop files let another program replace a file while it is open") {
 
     CHECK(file.read(0, 10) == "old");
     CHECK(DesktopFile(path).read(0, 10) == "new");
+}
+
+// All threads read the file that was at the place at the open.
+TEST_CASE("desktop files read from many threads after another program replaced the file") {
+    const TemporaryFolder folder("files_replace_threads");
+    const std::string path = folder.write(u8"blocks.bin", numbered_blocks('0'));
+    const DesktopFile file(path);
+    REQUIRE(file.result() == RKPK_OK);
+    replace_blocks(folder, path);
+
+    CHECK(wrong_reads_of_many_threads(file, '0', 200) == 0);
+}
+
+#ifdef _WIN32
+// Through a network, Windows finds an open file by its path again when it makes
+// another handle for it, and that can be the new file.
+TEST_CASE("desktop files read from many threads after a replace on a network drive") {
+    const TemporaryFolder folder("files_replace_network");
+    const std::string path = folder.write(u8"blocks.bin", numbered_blocks('0'));
+    // The share that Windows has for each drive, for example \\localhost\C$.
+    const DesktopFile file(R"(\\localhost\)" + path.substr(0, 1) + '$' + path.substr(2));
+    if (file.result() != RKPK_OK) {
+        std::printf("note: this user cannot open the share of the drive, so there is no test\n");
+        return;
+    }
+    replace_blocks(folder, path);
+
+    const std::size_t before = open_file_level();
+    CHECK(wrong_reads_of_many_threads(file, '0', 200) == 0);
+    // No handle for the new file stays open.
+    CHECK(open_file_level() < before + 50);
+}
+
+TEST_CASE("desktop files give a read error for a locked part, and read it later") {
+    const TemporaryFolder folder("files_locked_part");
+    const std::string path = folder.write(u8"digits.txt", "0123456789");
+    const DesktopFile file(path);
+    REQUIRE(file.result() == RKPK_OK);
+    HANDLE other = CreateFileW(native_path(path).c_str(), GENERIC_READ | GENERIC_WRITE,
+                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                               FILE_ATTRIBUTE_NORMAL, nullptr);
+    REQUIRE(other != INVALID_HANDLE_VALUE);
+    CHECK(LockFile(other, 4, 0, 2, 0) != 0);
+
+    // More times than an open file has handles.
+    for (int round = 0; round < 40; ++round) {
+        CHECK(file.read(0, 10) == "<error 7>");
+    }
+    CHECK(file.read(0, 4) == "0123");
+    CloseHandle(other);
+    CHECK(file.read(0, 10) == "0123456789");
+}
+#endif
+
+TEST_CASE("desktop files read from many threads after another program deleted the file") {
+    const TemporaryFolder folder("files_delete_threads");
+    const std::string path = folder.write(u8"blocks.bin", numbered_blocks('0'));
+    const DesktopFile file(path);
+    REQUIRE(file.result() == RKPK_OK);
+    std::error_code error;
+    CHECK(std::filesystem::remove(native_path(path), error));
+    CHECK(!error);
+    CHECK(wrong_reads_of_many_threads(file, '0', 200) == 0);
 }
 
 TEST_CASE("desktop files get functions rejects null and a wrong struct size") {

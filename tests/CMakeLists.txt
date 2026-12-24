@@ -143,6 +143,7 @@ if(RAKIT_PACK_BUILD_TOOL)
             tool/pack_writer_tests.cpp
             tool/path_problems_tests.cpp
             tool/text_tests.cpp
+            support/debug_reports.cpp
         LIBRARIES rakit_pack_tool_parts)
     target_compile_definitions(rakit_pack_tool_tests PRIVATE
         RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")

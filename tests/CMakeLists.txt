@@ -154,6 +154,13 @@ if(RAKIT_PACK_BUILD_TOOL)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/tool/check_tool.cmake)
 endif()
 
+# These programs take less than a second. Without a limit, a hang on a CI
+# runner shows its test only after 25 minutes.
+set_tests_properties(rakit_pack_capi_tests rakit_pack_core_tests PROPERTIES TIMEOUT 120)
+if(RAKIT_PACK_BUILD_TOOL)
+    set_tests_properties(rakit_pack_tool_tests rakit_pack_tool_program PROPERTIES TIMEOUT 120)
+endif()
+
 # The desktop part with real files, and the desktop family files with real files
 # and fake file states (the desktop helpers ADR in docs/adr).
 find_package(Threads REQUIRED)

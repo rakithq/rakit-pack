@@ -189,22 +189,27 @@ std::size_t MemoryFiles::open_files() const noexcept {
         [](std::size_t sum, const auto& entry) { return sum + entry.second->open_count; });
 }
 
-rkpk_source TestHost::add_folder(std::string_view place) const noexcept {
-    return add_source(RKPK_SOURCE_KIND_FOLDER, place, 0);
+rkpk_source TestHost::add_folder(std::string_view place,
+                                 std::string_view start_path) const noexcept {
+    return add_source(RKPK_SOURCE_KIND_FOLDER, place, 0, start_path);
 }
 
-rkpk_source TestHost::add_pack(std::string_view place, rkpk_source_flags flags) const noexcept {
-    return add_source(RKPK_SOURCE_KIND_PACK, place, flags);
+rkpk_source TestHost::add_pack(std::string_view place, rkpk_source_flags flags,
+                               std::string_view start_path) const noexcept {
+    return add_source(RKPK_SOURCE_KIND_PACK, place, flags, start_path);
 }
 
 rkpk_source TestHost::add_source(rkpk_source_kind kind, std::string_view place,
-                                 rkpk_source_flags flags) const noexcept {
+                                 rkpk_source_flags flags,
+                                 std::string_view start_path) const noexcept {
     rkpk_source_desc source{};
     source.struct_size = sizeof(source);
     source.kind = kind;
     source.place = place.data();
     source.place_length = place.size();
     source.flags = flags;
+    source.start_path = start_path.data();
+    source.start_path_length = start_path.size();
     rkpk_source handle = 0;
     rkpk_source_add(context, &source, &handle);
     return handle;

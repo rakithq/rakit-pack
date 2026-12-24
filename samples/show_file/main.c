@@ -1,15 +1,16 @@
 /*
- * Loads files from a folder or a pack by their paths, and shows them.
+ * Loads files from folders and packs by their paths, and shows them.
  *
- *     show_file FOLDER PATH...
- *     show_file PACK PATH...
+ *     show_file SOURCE PATH...
+ *     show_file SOURCE... -- PATH...
  *
  * For example: show_file samples/show_file/data text/hello.txt
  *
- * A name that ends with ".rkpk" is a pack. The folder or the pack is a source of a Rakit Pack
- * context, so the program shows the smallest host: an allocator, the file functions for the
- * desktop, one source, and a load with its release. It exits with 0 when all files loaded, with 1
- * when one did not, and with 2 for a wrong command line.
+ * A source is a folder or a pack, and a name that ends with ".rkpk" is a pack. The last source that
+ * has a file wins, and a loose file next to a pack wins over the pack. The program shows the
+ * smallest host: an allocator, the file functions for the desktop, the sources, and a load with its
+ * release. It exits with 0 when all files loaded, with 1 when one did not, and with 2 for a wrong
+ * command line.
  */
 #include "rakit_pack.h"
 #include "rakit_pack_desktop.h"
@@ -100,9 +101,38 @@ static int is_pack(const char* place) {
     return length >= strlen(ending) && strcmp(place + length - strlen(ending), ending) == 0;
 }
 
+/* Adds the folder or the pack at `place`. From here on, both work in the same
+ * way. Returns 0 on failure. */
+static int add_source(rkpk_context* context, const char* place) {
+    rkpk_source_desc desc = {0};
+    desc.struct_size = sizeof(desc);
+    desc.kind = is_pack(place) ? RKPK_SOURCE_KIND_PACK : RKPK_SOURCE_KIND_FOLDER;
+    desc.place = place;
+    desc.place_length = strlen(place);
+    rkpk_source source = 0;
+    const rkpk_result result = rkpk_source_add(context, &desc, &source);
+    if (result != RKPK_OK) {
+        fprintf(stderr, "cannot add the source '%s': %s\n", place, result_text(result));
+        return 0;
+    }
+    return 1;
+}
+
 int main(int argc, char** argv) {
-    if (argc < 3) {
-        fprintf(stderr, "usage: show_file FOLDER_OR_PACK PATH...\n");
+    /* The arguments 1 to source_end - 1 are the sources. */
+    int source_end = 2;
+    int first_path = 2;
+    for (int index = 1; index < argc; ++index) {
+        if (strcmp(argv[index], "--") == 0) {
+            source_end = index;
+            first_path = index + 1;
+            break;
+        }
+    }
+    if (source_end < 2 || first_path >= argc) {
+        fprintf(stderr, "usage: show_file SOURCE PATH...\n"
+                        "       show_file SOURCE... -- PATH...\n"
+                        "A source is a folder or a pack (.rkpk). The last source wins.\n");
         return 2;
     }
 
@@ -117,28 +147,21 @@ int main(int argc, char** argv) {
     desc.allocator.deallocate = deallocate;
     desc.files = &files;
     rkpk_context* context = NULL;
-    rkpk_result result = rkpk_context_create(&desc, &context);
+    const rkpk_result result = rkpk_context_create(&desc, &context);
     if (result != RKPK_OK) {
         fprintf(stderr, "cannot make the context: %s\n", result_text(result));
         return 1;
     }
 
-    /* From here on, a pack and a folder work in the same way. */
-    rkpk_source_desc source_desc = {0};
-    source_desc.struct_size = sizeof(source_desc);
-    source_desc.kind = is_pack(argv[1]) ? RKPK_SOURCE_KIND_PACK : RKPK_SOURCE_KIND_FOLDER;
-    source_desc.place = argv[1];
-    source_desc.place_length = strlen(argv[1]);
-    rkpk_source source = 0;
-    result = rkpk_source_add(context, &source_desc, &source);
-    if (result != RKPK_OK) {
-        fprintf(stderr, "cannot add the source '%s': %s\n", argv[1], result_text(result));
-        rkpk_context_destroy(context);
-        return 1;
+    for (int index = 1; index < source_end; ++index) {
+        if (!add_source(context, argv[index])) {
+            rkpk_context_destroy(context);
+            return 1;
+        }
     }
 
     int loaded = 1;
-    for (int index = 2; index < argc; ++index) {
+    for (int index = first_path; index < argc; ++index) {
         loaded = show_file(context, argv[index]) && loaded;
     }
     rkpk_context_destroy(context);

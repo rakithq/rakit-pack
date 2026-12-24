@@ -111,7 +111,8 @@ TEST_CASE("pack stays open while its source exists") {
     TestHost host;
     host.files.add("base.rkpk", stored_pack());
     REQUIRE(host.create() == RKPK_OK);
-    const rkpk_source source = host.add_pack("base.rkpk");
+    // With no loose files, each open is an open of the pack.
+    const rkpk_source source = host.add_pack("base.rkpk", RKPK_SOURCE_NO_LOOSE_FILES);
     CHECK(host.files.open_files() == 1);
     CHECK(host.files.open_calls() == 1);
     CHECK(host.load("a.txt").result == RKPK_OK);
@@ -267,7 +268,7 @@ TEST_CASE("source add rejects an unknown flag, and a folder takes the pack flags
     host.files.add("data/a.txt", "text");
     REQUIRE(host.create() == RKPK_OK);
     CHECK(add_fails_with(host, "base.rkpk", 1U << 31U) == RKPK_ERROR_INVALID_ARGUMENT);
-    CHECK(add_fails_with(host, "base.rkpk", RKPK_SOURCE_NO_CHECKSUM | 2U) ==
+    CHECK(add_fails_with(host, "base.rkpk", RKPK_SOURCE_NO_CHECKSUM | 4U) ==
           RKPK_ERROR_INVALID_ARGUMENT);
 
     rkpk_source_desc folder{};
@@ -275,7 +276,7 @@ TEST_CASE("source add rejects an unknown flag, and a folder takes the pack flags
     folder.kind = RKPK_SOURCE_KIND_FOLDER;
     folder.place = "data";
     folder.place_length = 4;
-    folder.flags = RKPK_SOURCE_NO_CHECKSUM;
+    folder.flags = RKPK_SOURCE_NO_CHECKSUM | RKPK_SOURCE_NO_LOOSE_FILES;
     rkpk_source source = 0;
     CHECK(rkpk_source_add(host.context, &folder, &source) == RKPK_OK);
     CHECK(host.load("a.txt").text == "text");

@@ -140,7 +140,7 @@ std::expected<LoadedFile, Error> Context::load_from_pack(const Source& source,
 }
 
 void Context::release(const LoadedFile& file) const noexcept {
-    // The memory came from the host allocator in load_all(): it is not const.
+    // The memory came from the host allocator in load_bytes(): it is not const.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): the C API gives the bytes as const.
     allocator_.deallocate_block(const_cast<void*>(file.data), file.size, RKPK_FILE_ALIGNMENT,
                                 RKPK_MEMORY_TAG_FILE);

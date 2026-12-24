@@ -30,8 +30,7 @@ TEST_CASE("text for the terminal shows control characters and broken UTF-8 as nu
     CHECK(printable("menü/日本 a.txt") == "menü/日本 a.txt");
     CHECK(printable("a\x1B[31m\n\x7F") == "a\\x1B[31m\\x0A\\x7F");
     CHECK(printable("a\xFF\xC3") == "a\\xFF\\xC3");
-    // U+009B starts a command on some terminals.
-    CHECK(printable("\xC2\x9B"
-                    "a\xC2\xA0") == "\\xC2\\x9B"
-                                    "a\xC2\xA0");
+    // U+009B starts a command on some terminals. U+009F is the last control
+    // character.
+    CHECK(printable("\xC2\x9B\xC2\x9F\xC2\xA0") == "\\xC2\\x9B\\xC2\\x9F\xC2\xA0");
 }

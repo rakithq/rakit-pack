@@ -153,7 +153,6 @@ std::vector<Problem> find_path_problems(std::span<const std::string> paths) {
     std::vector<Problem> problems;
     find_bad_names(paths, problems);
     find_equal_paths(paths, problems);
-    std::ranges::stable_sort(problems, {}, &Problem::path);
     return problems;
 }
 

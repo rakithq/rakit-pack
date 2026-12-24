@@ -19,7 +19,7 @@ struct Problem {
 // rules, names that Windows cannot use, and two paths that differ only in
 // uppercase and lowercase ASCII letters. `paths` are the files of a folder in
 // byte order, with no "/" at the start. A folder with a bad name gives one
-// problem, not one for each file in it.
+// problem, not one for each file in it. The problems are in no order.
 [[nodiscard]] std::vector<Problem> find_path_problems(std::span<const std::string> paths);
 
 } // namespace rakit::pack::tool

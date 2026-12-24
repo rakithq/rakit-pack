@@ -19,8 +19,11 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <csignal>
 #endif
 
 using rakit::pack::Error;
@@ -93,6 +96,17 @@ TEST_CASE("make replaces an old pack") {
     CHECK(make(data.path(), pack).exit_code == 0);
     CHECK(read(pack).starts_with("RKPK"));
     CHECK(names_in(out.path()) == "base.rkpk");
+}
+
+// A run that was stopped can leave its file, and another run can use it now.
+TEST_CASE("make does not touch the temporary file of another run") {
+    const TemporaryFolder data("make_data");
+    const TemporaryFolder out("make_out");
+    write(data, "a.txt", "text");
+    write(out, ".rakit-pack-0.tmp", "another pack");
+    CHECK(make(data.path(), out.path() + "/base.rkpk").exit_code == 0);
+    CHECK(read(out.path() + "/.rakit-pack-0.tmp") == "another pack");
+    CHECK(names_in(out.path()) == ".rakit-pack-0.tmp base.rkpk");
 }
 
 TEST_CASE("make takes names with letters that are not ASCII") {
@@ -225,6 +239,8 @@ TEST_CASE("make shows all bad names and keeps the old pack") {
     write(out, "base.rkpk", "an old pack");
     write(data, "a?.txt", "text");
     write(data, "aux/a.txt", "text");
+    write(data, "b.txt", "text");
+    write(data, "B.txt", "text");
     write(data, "end./a.txt", "text");
     write(data, "good.txt", "text");
     write(data, ".hidden", "text");
@@ -235,9 +251,35 @@ TEST_CASE("make shows all bad names and keeps the old pack") {
     // A name must not send commands to the terminal.
     CHECK(result.problems == "rakit-pack: a?.txt: the name has the character ?\n"
                              "rakit-pack: aux: the name is a device name of Windows\n"
+                             "rakit-pack: b.txt: differs from B.txt only in uppercase and "
+                             "lowercase letters\n"
                              "rakit-pack: end.: the name ends with a dot\n"
                              "rakit-pack: red\\x1B[31m: the name has a control character\n"
                              "rakit-pack: no pack was made\n");
+    CHECK(read(out.path() + "/base.rkpk") == "an old pack");
+    CHECK(names_in(out.path()) == "base.rkpk");
+}
+
+// A limit for the size of a file stands for a full disk.
+TEST_CASE("make keeps the old pack when a write fails") {
+    const TemporaryFolder data("make_data");
+    const TemporaryFolder out("make_out");
+    write(out, "base.rkpk", "an old pack");
+    write(data, "a.txt", std::string(200'000, 'a'));
+    write(data, "b.txt", "text");
+    // The system also sends a signal, which stops the program by default.
+    // NOLINTNEXTLINE(misc-include-cleaner): POSIX adds SIGXFSZ to <csignal>.
+    const auto old_action = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit old_limit{};
+    REQUIRE(getrlimit(RLIMIT_FSIZE, &old_limit) == 0);
+    rlimit limit = old_limit;
+    limit.rlim_cur = 100'000;
+    REQUIRE(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+    const ToolResult result = make(data.path(), out.path() + "/base.rkpk");
+    REQUIRE(setrlimit(RLIMIT_FSIZE, &old_limit) == 0);
+    static_cast<void>(std::signal(SIGXFSZ, old_action));
+    CHECK(result.exit_code == 1);
+    CHECK(result.problems.contains("/base.rkpk: cannot write the pack: "));
     CHECK(read(out.path() + "/base.rkpk") == "an old pack");
     CHECK(names_in(out.path()) == "base.rkpk");
 }

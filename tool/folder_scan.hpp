@@ -8,13 +8,15 @@
 
 namespace rakit::pack::tool {
 
-// What a pack of a folder has. All lists are in the byte order of the paths,
-// which start at the folder and have "/" between the names.
+// What a pack of a folder has. The paths start at the folder and have "/"
+// between the names.
 struct FolderScan {
+    // In byte order.
     std::vector<std::string> files;
-    // The files and folders that a pack does not take, and why.
+    // The files and folders that a pack does not take, and why. In byte order.
     std::vector<Problem> ignored;
-    // What the scan cannot read, and what is not a file or a folder.
+    // What the scan cannot read, and what is not a file or a folder. In no
+    // order.
     std::vector<Problem> problems;
 };
 

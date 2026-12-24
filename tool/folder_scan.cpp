@@ -48,7 +48,6 @@ class Scanner {
         }
         std::ranges::sort(scan_.files);
         std::ranges::sort(scan_.ignored, {}, &Problem::path);
-        std::ranges::sort(scan_.problems, {}, &Problem::path);
         return std::move(scan_);
     }
 

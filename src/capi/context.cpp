@@ -62,7 +62,9 @@ std::expected<Context*, Error> create_context(const rkpk_context_desc* desc) noe
     if (files->open == nullptr || files->read == nullptr || files->close == nullptr) {
         return std::unexpected(Error::invalid_argument);
     }
-    return Context::create(HostAllocator(settings->allocator), *files);
+    const std::uint32_t max_open_files =
+        settings->max_open_files == 0 ? RKPK_DEFAULT_MAX_OPEN_FILES : settings->max_open_files;
+    return Context::create(HostAllocator(settings->allocator), *files, max_open_files);
 }
 
 } // namespace
@@ -82,8 +84,9 @@ extern "C" rkpk_result rkpk_context_create(const rkpk_context_desc* desc,
 }
 
 extern "C" rkpk_result rkpk_context_destroy(rkpk_context* context) {
-    if (context != nullptr) {
-        Context::destroy(from_handle(context));
+    if (context == nullptr) {
+        return RKPK_OK;
     }
-    return RKPK_OK;
+    const std::expected<void, Error> destroyed = Context::destroy(from_handle(context));
+    return destroyed ? RKPK_OK : to_result(destroyed.error());
 }

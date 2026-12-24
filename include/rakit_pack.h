@@ -141,7 +141,18 @@ enum {
      */
     RKPK_ERROR_UNSUPPORTED_PACK = 10,
     /** @brief The bytes of a file in a pack are damaged. */
-    RKPK_ERROR_CHECKSUM = 11
+    RKPK_ERROR_CHECKSUM = 11,
+    /**
+     * @brief The context has as many open files as rkpk_context_desc allows.
+     * Close one, or make the context with a larger maximum.
+     */
+    RKPK_ERROR_TOO_MANY_OPEN_FILES = 12,
+    /**
+     * @brief A file of the source or of the context is open, so the host cannot
+     * remove the source or destroy the context now. The function changes
+     * nothing.
+     */
+    RKPK_ERROR_BUSY = 13
 };
 
 /* ------------------------------------------------------------------------
@@ -151,7 +162,7 @@ enum {
 /** @brief Tells the host what an allocation is for. */
 typedef uint32_t rkpk_memory_tag;
 enum {
-    /** @brief The context object. */
+    /** @brief The context object and its table of open files. */
     RKPK_MEMORY_TAG_CONTEXT = 0,
     /**
      * @brief The source list, with the places of the sources and the file lists
@@ -160,13 +171,16 @@ enum {
     RKPK_MEMORY_TAG_SOURCE = 1,
     /**
      * @brief The bytes of a loaded file. The host gives them back with
-     * rkpk_file_release.
+     * rkpk_file_release. An open file has no memory of its own.
      */
     RKPK_MEMORY_TAG_FILE = 2
 };
 
 /**
  * @brief The host allocator. The library gets all of its memory from it.
+ *
+ * When more than one thread uses a context, both functions must work from many
+ * threads at the same time.
  *
  * This struct is frozen: it never changes, so it has no struct_size.
  */
@@ -205,7 +219,9 @@ typedef struct rkpk_allocator {
  * pack in the same way (see rkpk_source_add).
  *
  * The library calls these functions only during a call of the host, on the
- * thread of that call. They must not call functions of the same context.
+ * thread of that call. They must not call functions of the same context. When
+ * more than one thread uses a context, all three functions must work from many
+ * threads at the same time, also for the same open file.
  */
 typedef struct rkpk_file_functions {
     /** @brief The size of this struct in the host: sizeof(rkpk_file_functions). */
@@ -236,7 +252,8 @@ typedef struct rkpk_file_functions {
      * at the end of the file.
      *
      * More than one thread can read from the same open file at the same time,
-     * so a file has no shared read position.
+     * so a file has no shared read position. A pack is one such file: the
+     * library opens it one time, and all threads read from it.
      *
      * Returns RKPK_OK, or the values of `open` for a failure.
      * RKPK_ERROR_NOT_FOUND counts as RKPK_ERROR_FILE_READ here.
@@ -252,12 +269,25 @@ typedef struct rkpk_file_functions {
  * ------------------------------------------------------------------------ */
 
 /**
- * @brief A source list with its settings. The library has no other state, so
- * a host can make more than one context.
+ * @brief A source list with its settings and its open files. The library has no
+ * other state, so a host can make more than one context.
  *
- * One thread uses a context at a time.
+ * Many threads can use one context at the same time. The library makes no
+ * threads and has no locks:
+ *
+ * - From many threads at the same time: rkpk_file_load, rkpk_file_release,
+ *   rkpk_file_open, rkpk_file_get_size, rkpk_file_read and rkpk_file_close.
+ * - Alone: rkpk_source_add, rkpk_source_remove and rkpk_context_destroy. No
+ *   other thread uses the context during such a call. The host makes sure of
+ *   that: the library does not find a mistake here.
+ *
+ * The allocator and the file functions of the host must work from many threads,
+ * too. docs/adr/0010-many-threads-with-one-context.md has the reasons.
  */
 typedef struct rkpk_context rkpk_context;
+
+/** @brief The maximum number of open files when a description has 0. */
+#define RKPK_DEFAULT_MAX_OPEN_FILES 64
 
 /** @brief The settings of a new context. Set all bytes to zero first. */
 typedef struct rkpk_context_desc {
@@ -272,6 +302,13 @@ typedef struct rkpk_context_desc {
      * library copies the struct.
      */
     const rkpk_file_functions* files;
+    /**
+     * @brief The largest number of files that can be open at the same time with
+     * rkpk_file_open. 0 means RKPK_DEFAULT_MAX_OPEN_FILES. The context makes its
+     * table for them at the start, with about 100 bytes for each file, and it
+     * never grows. A load does not count.
+     */
+    uint32_t max_open_files;
 } rkpk_context_desc;
 
 /**
@@ -281,7 +318,8 @@ typedef struct rkpk_context_desc {
  * @param out_context Gets the new context on success, and null on failure.
  * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT,
  * RKPK_ERROR_INVALID_STRUCT_SIZE (also for desc->files),
- * RKPK_ERROR_VERSION_MISMATCH or RKPK_ERROR_OUT_OF_MEMORY.
+ * RKPK_ERROR_VERSION_MISMATCH or RKPK_ERROR_OUT_OF_MEMORY (also when the table
+ * for desc->max_open_files is too large).
  */
 RKPK_API rkpk_result rkpk_context_create(const rkpk_context_desc* desc, rkpk_context** out_context);
 
@@ -289,10 +327,13 @@ RKPK_API rkpk_result rkpk_context_create(const rkpk_context_desc* desc, rkpk_con
  * @brief Destroys a context with its source list.
  *
  * Release all loaded files first: the context has the allocator that takes
- * their memory back.
+ * their memory back. Close all open files, too: while one is open, the function
+ * gives RKPK_ERROR_BUSY, and the host can still use the context.
+ *
+ * No other thread uses the context during the call.
  *
  * @param context The context, or null. A null context does nothing.
- * @return RKPK_OK.
+ * @return RKPK_OK, or RKPK_ERROR_BUSY.
  */
 RKPK_API rkpk_result rkpk_context_destroy(rkpk_context* context);
 
@@ -392,6 +433,9 @@ typedef struct rkpk_source_desc {
  * same folder, byte for byte, and the same start path, a search tries the loose
  * file one time, for the last of these packs.
  *
+ * Files can be open during the call, and they stay on their sources. No other
+ * thread uses the context during the call.
+ *
  * @param context The context.
  * @param desc The description of the source.
  * @param out_source Gets the handle of the new source on success, and 0 on
@@ -410,15 +454,21 @@ RKPK_API rkpk_result rkpk_source_add(rkpk_context* context, const rkpk_source_de
  * @brief Removes a source from the source list, and closes its pack. The bytes
  * of files that the host loaded from it stay valid.
  *
+ * While a file of the source is open, the function gives RKPK_ERROR_BUSY and
+ * changes nothing. A loose file that a search found for a pack is a file of that
+ * pack. No other thread uses the context during the call.
+ *
  * @param context The context.
  * @param source The handle of the source.
- * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT or
- * RKPK_ERROR_INVALID_HANDLE.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT, RKPK_ERROR_INVALID_HANDLE or
+ * RKPK_ERROR_BUSY.
  */
 RKPK_API rkpk_result rkpk_source_remove(rkpk_context* context, rkpk_source source);
 
 /* ------------------------------------------------------------------------
  * Files
+ *
+ * Many threads can call all of these functions at the same time.
  * ------------------------------------------------------------------------ */
 
 /** @brief The largest length of a path, in bytes, without a `/` at its start. */
@@ -470,6 +520,96 @@ RKPK_API rkpk_result rkpk_file_load(rkpk_context* context, const char* path, siz
  * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT.
  */
 RKPK_API rkpk_result rkpk_file_release(rkpk_context* context, const void* data, size_t size);
+
+/**
+ * @brief Names one open file of a context. 0 is never a handle. When the host
+ * closed the file, its handle gives RKPK_ERROR_INVALID_HANDLE, also after
+ * another open.
+ */
+typedef uint64_t rkpk_file;
+
+/**
+ * @brief Opens a file to read parts of it, for example to stream music.
+ *
+ * The search is the one of rkpk_file_load, with the same path rules and the same
+ * errors. The file then stays on the source that the search found, until
+ * rkpk_file_close: a new loose file or a new source has an effect only at the
+ * next open.
+ *
+ * An open makes no allocation in the library. A file in a pack does not call the
+ * open function of the host for the pack, because the pack is open already.
+ *
+ * @param context The context.
+ * @param path The path (UTF-8, `path_length` bytes, with no terminating
+ * zero).
+ * @param path_length The length of `path` in bytes.
+ * @param out_file Gets the handle of the open file on success, and 0 on failure.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT, RKPK_ERROR_INVALID_PATH,
+ * RKPK_ERROR_NOT_FOUND, RKPK_ERROR_FILE_READ, RKPK_ERROR_OUT_OF_MEMORY when the
+ * file functions have no memory, or RKPK_ERROR_TOO_MANY_OPEN_FILES. The search
+ * comes first, so a path with no file gives RKPK_ERROR_NOT_FOUND also when the
+ * context has too many open files.
+ */
+RKPK_API rkpk_result rkpk_file_open(rkpk_context* context, const char* path, size_t path_length,
+                                    rkpk_file* out_file);
+
+/**
+ * @brief Gives the size of an open file.
+ *
+ * It is the size at the open, and it does not change: rkpk_file_read never reads
+ * after it, also when a loose file became larger.
+ *
+ * @param context The context.
+ * @param file The handle of the open file.
+ * @param out_size Gets the size in bytes on success, and 0 on failure.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT or
+ * RKPK_ERROR_INVALID_HANDLE.
+ */
+RKPK_API rkpk_result rkpk_file_get_size(rkpk_context* context, rkpk_file file, uint64_t* out_size);
+
+/**
+ * @brief Reads a part of an open file into memory of the host.
+ *
+ * The file has no read position of its own, so more than one thread can read
+ * from one open file at the same time, each at its own position.
+ *
+ * At the end of the file, the number of bytes is smaller than `size`, and at a
+ * position at or after the end it is 0, with RKPK_OK. It can also be smaller
+ * before the end when a loose file became smaller after the open. A pack that
+ * ends too early is damaged, and gives RKPK_ERROR_FILE_READ.
+ *
+ * The function makes no checksum test, because the checksum is for all bytes of
+ * the file. Only rkpk_file_load finds damaged bytes in a pack.
+ *
+ * @param context The context.
+ * @param file The handle of the open file. No thread closes it during the call.
+ * @param position The position of the first byte, from the start of the file.
+ * Each value is allowed.
+ * @param buffer Gets the bytes. It can be null when `size` is 0. After a
+ * failure, its contents are not defined.
+ * @param size The size of `buffer` in bytes. 0 reads nothing, and gives RKPK_OK
+ * for an open file.
+ * @param out_size Gets the number of bytes on success, and 0 on failure.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT, RKPK_ERROR_INVALID_HANDLE,
+ * RKPK_ERROR_FILE_READ, or RKPK_ERROR_OUT_OF_MEMORY when the file functions have
+ * no memory.
+ */
+RKPK_API rkpk_result rkpk_file_read(rkpk_context* context, rkpk_file file, uint64_t position,
+                                    void* buffer, size_t size, size_t* out_size);
+
+/**
+ * @brief Closes an open file.
+ *
+ * The host must not close a file while another thread reads it or asks for its
+ * size. When more than one thread closes the same handle, one of them gets
+ * RKPK_OK, and the others get RKPK_ERROR_INVALID_HANDLE.
+ *
+ * @param context The context.
+ * @param file The handle of the open file.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT or
+ * RKPK_ERROR_INVALID_HANDLE.
+ */
+RKPK_API rkpk_result rkpk_file_close(rkpk_context* context, rkpk_file file);
 
 #ifdef __cplusplus
 }

@@ -38,6 +38,14 @@ jobs:
             cxx: clang++-19
             preset: ci-sanitize
             clang-tidy: true
+          # The thread sanitizer job builds and runs only the test of many threads
+          # with one context: the sanitizer runtime has its own operator new, which
+          # the counter of the other tests replaces too.
+          - name: Linux Clang (thread sanitizer)
+            os: ubuntu-24.04
+            cc: clang-19
+            cxx: clang++-19
+            preset: ci-tsan
           - name: Linux GCC (release)
             os: ubuntu-24.04
             cc: gcc-14

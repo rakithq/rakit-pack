@@ -47,6 +47,10 @@ inline rkpk_result to_result(Error error) noexcept {
         return RKPK_ERROR_UNSUPPORTED_PACK;
     case Error::checksum:
         return RKPK_ERROR_CHECKSUM;
+    case Error::too_many_open_files:
+        return RKPK_ERROR_TOO_MANY_OPEN_FILES;
+    case Error::busy:
+        return RKPK_ERROR_BUSY;
     }
     std::unreachable();
 }

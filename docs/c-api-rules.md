@@ -99,7 +99,18 @@ Rakit UI) and `RKXX_` is its macro prefix.
 2. The library gets all memory from the host allocator in the context
    description, with a memory tag for each allocation. It does not call
    `malloc`, `new` or OS functions in the core.
-3. One thread uses a context at a time. One thread can use many contexts.
+3. Many threads can use a context at the same time
+   ([ADR 0010](adr/0010-many-threads-with-one-context.md); this replaces the
+   family rule "one thread uses a context at a time"):
+   - From many threads at the same time: `rkpk_file_load`, `rkpk_file_release`,
+     `rkpk_file_open`, `rkpk_file_get_size`, `rkpk_file_read` and
+     `rkpk_file_close`. No thread closes an open file while another one uses it.
+   - Alone: `rkpk_source_add`, `rkpk_source_remove` and `rkpk_context_destroy`.
+     No other thread uses the context during the call.
+
+   The allocator and the file functions of the host must work from many threads,
+   too. The library makes no threads and has no locks. One thread can use many
+   contexts.
 
 ## 8. Versions
 

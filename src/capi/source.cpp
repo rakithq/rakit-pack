@@ -81,6 +81,6 @@ extern "C" rkpk_result rkpk_source_remove(rkpk_context* context, rkpk_source sou
     if (context == nullptr) {
         return RKPK_ERROR_INVALID_ARGUMENT;
     }
-    const std::expected<void, Error> removed = from_handle(context)->sources().remove(source);
+    const std::expected<void, Error> removed = from_handle(context)->remove_source(source);
     return removed ? RKPK_OK : to_result(removed.error());
 }

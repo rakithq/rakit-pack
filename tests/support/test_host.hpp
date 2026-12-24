@@ -2,10 +2,17 @@
 //
 // It gives a context description with a counting allocator and with file
 // functions that keep all files in memory.
+//
+// Many threads can use one context of this host at the same time: the callbacks
+// change only atomic numbers. They use no lock and only relaxed order, because
+// anything more would put the threads in an order, and ThreadSanitizer would then
+// not see a race of the library. The functions that change the host, for example
+// MemoryFiles::add(), are for the time when no other thread uses it.
 #pragma once
 
 #include "rakit_pack.h"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -13,6 +20,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace rakit::test {
@@ -36,12 +44,14 @@ class CountingAllocator {
     [[nodiscard]] std::size_t live_allocations() const noexcept;
     [[nodiscard]] std::size_t live_allocations(rkpk_memory_tag tag) const noexcept;
     // All allocations so far, without the ones that failed.
-    [[nodiscard]] std::size_t total_allocations() const noexcept { return total_allocations_; }
+    [[nodiscard]] std::size_t total_allocations() const noexcept {
+        return total_allocations_.load(relaxed);
+    }
     // The size of the last allocation.
-    [[nodiscard]] std::size_t last_size() const noexcept { return last_size_; }
+    [[nodiscard]] std::size_t last_size() const noexcept { return last_size_.load(relaxed); }
     // Calls that break the contract: a release with a size, alignment or tag
     // that is not the one of the block, or an unknown tag.
-    [[nodiscard]] std::size_t errors() const noexcept { return errors_; }
+    [[nodiscard]] std::size_t errors() const noexcept { return errors_.load(relaxed); }
 
     // Lets `count` more allocations work. Each one after them fails.
     void fail_after(std::size_t count) noexcept {
@@ -59,12 +69,14 @@ class CountingAllocator {
     static void deallocate(void* user_data, void* memory, std::size_t size, std::size_t alignment,
                            rkpk_memory_tag tag) noexcept;
 
+    static constexpr std::memory_order relaxed = std::memory_order_relaxed;
+
     // Made here, so that the allocator itself never calls the global operator
     // new.
-    std::vector<std::size_t> live_by_tag_ = std::vector<std::size_t>(3);
-    std::size_t total_allocations_ = 0;
-    std::size_t last_size_ = 0;
-    std::size_t errors_ = 0;
+    std::vector<std::atomic<std::size_t>> live_by_tag_ = std::vector<std::atomic<std::size_t>>(3);
+    std::atomic<std::size_t> total_allocations_{0};
+    std::atomic<std::size_t> last_size_{0};
+    std::atomic<std::size_t> errors_{0};
     std::size_t allocations_before_failure_ = 0;
     bool fail_enabled_ = false;
     bool misaligned_ = false;
@@ -83,6 +95,9 @@ class MemoryFiles {
     // Makes the file at `place` end after `size` bytes at a read, but not at
     // an open: another program cut the file after the library opened it.
     void cut(std::string_view place, std::size_t size);
+    // Adds bytes to the end of the file at `place`, for the reads of a file
+    // that is open and not for its size.
+    void grow(std::string_view place, std::string_view text);
 
     // The C API view of these files.
     rkpk_file_functions interface() noexcept;
@@ -90,8 +105,10 @@ class MemoryFiles {
     // Files that the library opened and did not close.
     [[nodiscard]] std::size_t open_files() const noexcept;
     // All calls of the open function so far.
-    [[nodiscard]] std::size_t open_calls() const noexcept { return open_calls_; }
-    // The place of the last open.
+    [[nodiscard]] std::size_t open_calls() const noexcept {
+        return open_calls_.load(std::memory_order_relaxed);
+    }
+    // The place of the last open on the thread that made this object.
     [[nodiscard]] const std::string& last_place() const noexcept { return last_place_; }
 
   private:
@@ -101,7 +118,7 @@ class MemoryFiles {
         std::uint64_t size = 0;
         rkpk_result open_result = RKPK_OK;
         rkpk_result read_result = RKPK_OK;
-        std::size_t open_count = 0;
+        std::atomic<std::size_t> open_count{0};
     };
 
     static rkpk_result open(void* user_data, const char* place, std::size_t place_length,
@@ -112,11 +129,12 @@ class MemoryFiles {
 
     std::map<std::string, std::unique_ptr<File>, std::less<>> files_;
     std::string last_place_;
-    std::size_t open_calls_ = 0;
+    std::thread::id owner_ = std::this_thread::get_id();
+    std::atomic<std::size_t> open_calls_{0};
 };
 
-// The bytes from a load, copied, with the result. The library got the memory
-// back already.
+// The bytes from a load or a read, copied, with the result. The library got the
+// memory back already.
 struct Loaded {
     rkpk_result result = RKPK_OK;
     std::string text;
@@ -153,6 +171,10 @@ class TestHost {
                          std::string_view start_path = {}) const noexcept;
     // Loads a file, copies its bytes and releases them.
     [[nodiscard]] Loaded load(std::string_view path) const;
+    // Opens a file, and gives its handle or 0.
+    [[nodiscard]] rkpk_file open(std::string_view path) const noexcept;
+    // Reads up to `size` bytes at `position` of an open file.
+    [[nodiscard]] Loaded read(rkpk_file file, std::uint64_t position, std::size_t size) const;
 
     CountingAllocator allocator;
     MemoryFiles files;

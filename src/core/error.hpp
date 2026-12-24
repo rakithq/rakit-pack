@@ -18,6 +18,8 @@ enum class Error : std::uint8_t {
     invalid_pack,
     unsupported_pack,
     checksum,
+    too_many_open_files,
+    busy,
 };
 
 } // namespace rakit::pack

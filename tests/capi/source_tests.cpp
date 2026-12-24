@@ -1,3 +1,4 @@
+#include "made_pack.hpp"
 #include "rakit_pack.h"
 #include "rakit_test.hpp"
 #include "test_host.hpp"
@@ -10,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+using rakit::test::make_pack;
 using rakit::test::TestHost;
 
 namespace {
@@ -314,4 +316,55 @@ TEST_CASE("source add reports each failed allocation and changes nothing") {
     // One failure for the place of each source, and more for the list.
     CHECK(failures > 40);
     CHECK(host.allocator.errors() == 0);
+}
+
+// The loose file next to a pack is a file of the pack.
+TEST_CASE("source remove is busy while a file of the source is open, and changes nothing") {
+    TestHost host;
+    host.files.add("game/base.rkpk", make_pack({{"packed.txt", "packed"}}));
+    host.files.add("game/loose.txt", "loose");
+    host.files.add("mod/folder.txt", "folder");
+    REQUIRE(host.create() == RKPK_OK);
+    const rkpk_source folder = host.add_folder("mod");
+    const rkpk_source pack = host.add_pack("game/base.rkpk");
+    const auto check_busy = [&host](std::string_view path, rkpk_source source) {
+        const rkpk_file file = host.open(path);
+        const std::size_t memory = host.allocator.live_allocations();
+        CHECK(rkpk_source_remove(host.context, source) == RKPK_ERROR_BUSY);
+        CHECK(host.allocator.live_allocations() == memory);
+        CHECK(host.read(file, 0, 3).text == path.substr(0, 3));
+        CHECK(host.load(path).result == RKPK_OK);
+        // A wrong handle has its own error also now.
+        CHECK(rkpk_source_remove(host.context, 0) == RKPK_ERROR_INVALID_HANDLE);
+        CHECK(rkpk_file_close(host.context, file) == RKPK_OK);
+    };
+
+    check_busy("packed.txt", pack);
+    check_busy("loose.txt", pack);
+    check_busy("folder.txt", folder);
+    CHECK(rkpk_source_remove(host.context, pack) == RKPK_OK);
+    CHECK(rkpk_source_remove(host.context, folder) == RKPK_OK);
+    CHECK(host.files.open_files() == 0);
+}
+
+TEST_CASE("source remove works while only files of other sources are open") {
+    TestHost host;
+    host.files.add("base.rkpk", make_pack({{"a.txt", "pack"}}));
+    host.files.add("mod/b.txt", "folder");
+    REQUIRE(host.create() == RKPK_OK);
+    const rkpk_source first = host.add_folder("first");
+    const rkpk_source pack = host.add_pack("base.rkpk");
+    const rkpk_source folder = host.add_folder("mod");
+    const rkpk_file from_pack = host.open("a.txt");
+    const rkpk_file from_folder = host.open("b.txt");
+
+    CHECK(rkpk_source_remove(host.context, first) == RKPK_OK);
+    CHECK(host.read(from_pack, 0, 10).text == "pack");
+    CHECK(host.read(from_folder, 0, 10).text == "folder");
+    CHECK(rkpk_file_close(host.context, from_folder) == RKPK_OK);
+    CHECK(rkpk_source_remove(host.context, pack) == RKPK_ERROR_BUSY);
+    CHECK(rkpk_source_remove(host.context, folder) == RKPK_OK);
+    CHECK(host.read(from_pack, 0, 10).text == "pack");
+    CHECK(rkpk_file_close(host.context, from_pack) == RKPK_OK);
+    CHECK(rkpk_source_remove(host.context, pack) == RKPK_OK);
 }

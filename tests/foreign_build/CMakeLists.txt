@@ -32,6 +32,7 @@ add_library(foreign_rakit_pack STATIC
     "${RAKIT_SOURCE_DIR}/src/capi/source.cpp"
     "${RAKIT_SOURCE_DIR}/src/capi/version.cpp"
     "${RAKIT_SOURCE_DIR}/src/core/context.cpp"
+    "${RAKIT_SOURCE_DIR}/src/core/open_file_table.cpp"
     "${RAKIT_SOURCE_DIR}/src/core/pack_list.cpp"
     "${RAKIT_SOURCE_DIR}/src/core/path.cpp"
     "${RAKIT_SOURCE_DIR}/src/core/source_list.cpp"

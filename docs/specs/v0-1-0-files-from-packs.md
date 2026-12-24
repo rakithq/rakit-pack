@@ -153,10 +153,10 @@ The owner is the C API module. The ABI check in CI and the C API tests check it.
 ### Threads
 
 - The library makes no threads.
-- **From many threads at the same time:** `rkpk_file_load`, `rkpk_file_release`, `rkpk_file_open`, `rkpk_file_get_size`, `rkpk_file_read`, `rkpk_file_close` and `rkpk_file_list`. The game must not close an open file while another thread reads it.
+- **From many threads at the same time:** `rkpk_file_load`, `rkpk_file_release`, `rkpk_file_open`, `rkpk_file_get_size`, `rkpk_file_read`, `rkpk_file_close` and `rkpk_file_list`. The game must not close an open file while another thread uses it.
 - **Alone:** `rkpk_source_add`, `rkpk_source_remove` and `rkpk_context_destroy`. No other thread uses the context during the call.
 - The allocator, the file functions and the lookup callback of the host must work from many threads at the same time.
-- This changes rule 7.3 of the C API rules in this repository, with an ADR. The source list is read-only during a search. The table of open files and the count of open files for each source use `<atomic>` (lock-free types only). This adds one header to section 3.2 of the coding conventions, in the same ADR.
+- This changes rule 7.3 of the C API rules in this repository, with an ADR. The source list is read-only during a search. The table of open files uses `<atomic>` (lock-free types only). There is no count of open files for each source: `rkpk_source_remove` runs alone, so it looks through the table. This adds one header to section 3.2 of the coding conventions, in the same ADR.
 
 ### Pack format, version 1
 

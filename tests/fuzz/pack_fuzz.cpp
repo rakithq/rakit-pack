@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -131,8 +132,40 @@ Listed list_files(const std::string& bytes) {
     return listed;
 }
 
-// Adds the pack and loads all of its files through the C API, which must agree
-// with the list. A pack can have a file with the name of the pack itself, so
+// Opens a file of the pack and reads it in parts, which must have the bytes of
+// the file and never a byte after them. A read makes no checksum test, so a file
+// with a wrong checksum gives its bytes too.
+bool read_file_parts(const TestHost& host, const ListedFile& file) {
+    const rkpk_file open = host.open(file.path);
+    std::uint64_t size = 0;
+    if (open == 0 || rkpk_file_get_size(host.context, open, &size) != RKPK_OK ||
+        size != file.bytes.size()) {
+        return false;
+    }
+    // Not a multiple of the 64 bytes between the files, and only a few parts
+    // for a large file.
+    const std::size_t part_size = 37 + (file.bytes.size() / 8);
+    std::string parts;
+    bool passed = true;
+    // The last part starts before the end and asks for more than the rest.
+    for (std::uint64_t position = 0; position < size && passed; position += part_size) {
+        const Loaded part = host.read(open, position, part_size);
+        passed = part.result == RKPK_OK && part.text.size() <= size - position;
+        parts += part.text;
+    }
+    // At the end of the file, after it, and where the sum with the position in
+    // the pack would start again at 0.
+    for (const std::uint64_t position :
+         {size, size + 1, size + header_size, std::numeric_limits<std::uint64_t>::max()}) {
+        const Loaded part = host.read(open, position, part_size);
+        passed = passed && part.result == RKPK_OK && part.text.empty();
+    }
+    return passed && parts == file.bytes && rkpk_file_close(host.context, open) == RKPK_OK &&
+           rkpk_file_close(host.context, open) == RKPK_ERROR_INVALID_HANDLE;
+}
+
+// Adds the pack, and loads and reads all of its files through the C API, which
+// must agree with the list. A pack can have a file with the name of the pack itself, so
 // without RKPK_SOURCE_NO_LOOSE_FILES the pack is its own loose file.
 bool load_files(const std::string& bytes, const Listed& listed, rkpk_source_flags flags) {
     TestHost host;
@@ -152,6 +185,9 @@ bool load_files(const std::string& bytes, const Listed& listed, rkpk_source_flag
     }
     const bool compares = (flags & RKPK_SOURCE_NO_CHECKSUM) == 0;
     const bool passed = std::ranges::all_of(listed.files, [&](const ListedFile& file) {
+        if (!read_file_parts(host, file)) {
+            return false;
+        }
         const Loaded loaded = host.load(file.path);
         if (compares && !file.has_right_checksum) {
             return loaded.result == RKPK_ERROR_CHECKSUM && loaded.text.empty();

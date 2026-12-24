@@ -12,8 +12,8 @@ folders as sources, and asks for a file by its path. A pack is one file that
 holds many game files. The free command-line tool `rakit-pack` makes the packs.
 
 > **Status: in development.** There is no release yet. Today the library loads
-> files from packs and folders. Reads of a part of a file, file lists and the
-> watch for changed files come next: see the
+> files from packs and folders, and reads parts of large ones, from many threads.
+> File lists and the watch for changed files come next: see the
 > [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each minor
 > version can break the API.
 
@@ -139,6 +139,42 @@ The sample shows this with more than one source and `--` before the paths:
 build/debug/samples/show_file game/base.rkpk game/patch.rkpk -- text/hello.txt
 ```
 
+## Read a part of a file
+
+Music and large files do not have to be in memory. The game opens such a file and
+reads parts of it, at any position:
+
+```c
+rkpk_file music = 0;
+if (rkpk_file_open(context, "sound/music.ogg", 15, &music) == RKPK_OK) {
+    uint64_t music_size = 0;
+    rkpk_file_get_size(context, music, &music_size);
+    unsigned char part[4096];
+    size_t part_size = 0; /* smaller than the buffer at the end of the file */
+    rkpk_file_read(context, music, 0, part, sizeof(part), &part_size);
+    rkpk_file_close(context, music);
+}
+```
+
+An open file stays on the source that the search found, so a new loose file
+cannot change music in the middle. While a file is open, its source and the
+context stay too: `rkpk_source_remove` and `rkpk_context_destroy` give
+`RKPK_ERROR_BUSY`. A read makes no checksum test. `max_open_files` in
+`rkpk_context_desc` is the largest number of open files, 64 by default.
+
+## Threads
+
+Many threads can load, release, open, read and close files of one context at the
+same time, with no lock in the game. Two things are for the game to make sure:
+
+- `rkpk_source_add`, `rkpk_source_remove` and `rkpk_context_destroy` run alone,
+  while no other thread uses the context.
+- No thread closes a file while another one uses it.
+
+The allocator and the file functions of the host must work from many threads,
+too. The desktop file functions do. The reasons are in
+[ADR 0010](docs/adr/0010-many-threads-with-one-context.md).
+
 ## The API
 
 The API is in [include/rakit_pack.h](include/rakit_pack.h), and the file
@@ -157,8 +193,8 @@ cmake --workflow --preset ci-sanitize     # Linux and macOS
 cmake --workflow --preset ci-sanitize-msvc  # Windows, from a developer prompt
 ```
 
-Other presets: `debug`, `release`, `sanitize`, `abi`. Use
-`cmake --list-presets` to see all.
+Other presets: `debug`, `release`, `sanitize`, `abi`, and `tsan` for the test of
+many threads with ThreadSanitizer. Use `cmake --list-presets` to see all.
 
 To run some test cases only, give a part of the name:
 

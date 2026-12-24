@@ -1,0 +1,59 @@
+@font-face { font-family: "Monoton"; src: url(fonts/Monoton-Regular.ttf); }
+@font-face { font-family: "Chakra Petch"; font-weight: 500;
+             src: url(fonts/ChakraPetch-Medium.ttf); }
+@font-face { font-family: "Chakra Petch"; font-weight: bold;
+             src: url(fonts/ChakraPetch-Bold.ttf); }
+
+/* Change these values in a loose file while the sample runs. */
+:root {
+  --accent: #ff4fa3;
+  --light: #2ff3e0;
+  --text: #f4ecff;
+  --top: #1a0d3d;
+  --bottom: #4a1560;
+  --corner: 1.2rem;
+}
+
+/* 1rem follows the size of the window: 18 px at 1280 x 720. */
+html { font-size: min(2.5vh, 1.40625vw); }
+
+body { margin: 0; height: 100vh; display: flex; flex-direction: column; align-items: center;
+       justify-content: center; gap: 2.4rem; font-family: "Chakra Petch"; font-weight: 500;
+       font-size: 1.2rem; color: var(--text);
+       background: linear-gradient(var(--top), var(--bottom)); }
+
+p, h1 { margin: 0; }
+
+.player { display: flex; flex-direction: row; align-items: center; gap: 3rem; padding: 2rem;
+          background-color: #0d072099; border: 0.1rem solid var(--accent);
+          border-radius: calc(var(--corner) * 1.6); }
+
+.cover { width: 22rem; height: 22rem; border-radius: var(--corner);
+         box-shadow: 0 0 2.4rem var(--accent); }
+
+.song { display: flex; flex-direction: column; gap: 1.3rem; width: 32rem; }
+.label { font-weight: bold; color: var(--light); }
+h1 { font-family: "Monoton"; font-size: 4rem; font-weight: normal; line-height: 1.2;
+     color: #ffd1f0; text-shadow: 0 0 1rem var(--accent); }
+
+.bars { display: flex; align-items: flex-end; gap: 0.5rem; height: 4rem; }
+.bars span { width: 1.1rem; height: 0.5rem; border-radius: 0.2rem; background-color: var(--accent); }
+.playing .bars span { animation: bar 0.5s ease-in-out infinite alternate; }
+.playing .bars span:nth-child(3n) { animation-delay: -0.33s; }
+.playing .bars span:nth-child(3n + 1) { animation-delay: -0.12s; }
+.playing .bars span:nth-child(4n) { animation-duration: 0.25s; }
+.playing .bars span:nth-child(5n) { animation-duration: 1s; }
+@keyframes bar { to { height: 4rem; } }
+
+.controls { display: flex; align-items: center; gap: 1.6rem; }
+.time { font-size: 1.6rem; font-weight: bold; }
+button { width: 10rem; padding: 0.6rem 1rem; font-family: "Chakra Petch"; font-size: 1.3rem;
+         font-weight: bold; text-align: center; color: var(--text); background-color: transparent;
+         border: 0.14rem solid var(--accent); border-radius: var(--corner);
+         -rk-sound-press: "ui_press"; }
+button:hover, button:focus { color: #0d0720; background-color: var(--light);
+                             border-color: var(--light); }
+
+.facts { font-size: 1.05rem; opacity: 0.85; }
+.hint { font-size: 1.1rem; }
+.hint b { color: var(--light); }

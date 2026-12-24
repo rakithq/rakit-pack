@@ -225,6 +225,41 @@ needs no watch. The sample shows a file again after each change, here for 60 sec
 build/debug/samples/show_file --watch 60 data.rkpk -- text/hello.txt
 ```
 
+## A screen and music from one pack
+
+The sample [samples/screen_and_music](samples/screen_and_music/main.c) is a small music
+player for Windows and Linux. Its HTML, CSS, fonts, image and sounds all come from one
+pack: [Rakit UI](https://github.com/rakithq/rakit-ui) shows the screen, and
+[Rakit Audio](https://github.com/rakithq/rakit-audio) plays the music.
+
+![The music player of the sample](docs/images/screen-and-music.png)
+
+It needs SDL3 3.4 or later (set `SDL3_DIR` or `SDL3_ROOT` when CMake does not find it),
+and the build downloads the two libraries. So it is off by default:
+
+```sh
+cmake --preset screen-sample
+cmake --build --preset screen-sample
+build/screen-sample/samples/screen_and_music/screen_and_music
+```
+
+The build makes the pack `data/player.rkpk` in the folder of the program. Copy
+`samples/screen_and_music/data/ui/player.css` to `data/ui/player.css` next to that pack,
+change `--accent` in the copy, and save it: the screen changes while the music plays.
+Delete the copy, and the file of the pack is back.
+
+Three files are examples for your own game:
+
+- [ui_files.c](samples/screen_and_music/ui_files.c) connects Rakit UI to a pack with two
+  small functions.
+- [audio_files.c](samples/screen_and_music/audio_files.c) connects Rakit Audio, with a
+  loading thread that reads the parts of the music.
+- [game_files.c](samples/screen_and_music/game_files.c) polls the watch, and tries again
+  when an editor still has the changed file.
+
+The licences of the files in the pack are in
+[data/LICENSE.md](samples/screen_and_music/data/LICENSE.md).
+
 ## Threads
 
 Many threads can load, release, open, read, close and list files of one context at
@@ -256,7 +291,7 @@ cmake --workflow --preset ci-sanitize     # Linux and macOS
 cmake --workflow --preset ci-sanitize-msvc  # Windows, from a developer prompt
 ```
 
-Other presets: `debug`, `release`, `sanitize`, `abi`, and `tsan` for the test of
+Other presets: `debug`, `release`, `sanitize`, `abi`, `screen-sample`, and `tsan` for the test of
 many threads with ThreadSanitizer. Use `cmake --list-presets` to see all.
 
 To run some test cases only, give a part of the name:

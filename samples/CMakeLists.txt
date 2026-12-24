@@ -31,6 +31,15 @@ if(RAKIT_PACK_BUILD_TESTS)
             text/hello.txt)
     set_tests_properties(sample_show_file_sources PROPERTIES
         PASS_REGULAR_EXPRESSION "Hello from the patch")
+    # The watch mode shows a new loose file, and the old file again after its delete.
+    add_test(NAME sample_show_file_watch
+        COMMAND "${CMAKE_COMMAND}" "-DPROGRAM=$<TARGET_FILE:show_file>"
+            "-DDATA=${_show_file_data}" "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/show_file_watch"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/show_file/check_watch.cmake")
+    add_test(NAME sample_show_file_watch_wrong_time
+        COMMAND show_file --watch 1s "${_show_file_data}" -- text/hello.txt)
+    set_tests_properties(sample_show_file_watch_wrong_time PROPERTIES
+        PASS_REGULAR_EXPRESSION "usage: show_file")
     # A command line that is not UTF-8 would break the path rules.
     add_test(NAME sample_show_file_utf8
         COMMAND show_file "${_show_file_data}" text/menü.txt)

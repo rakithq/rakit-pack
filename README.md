@@ -13,7 +13,8 @@ holds many game files. The free command-line tool `rakit-pack` makes the packs.
 
 > **Status: in development.** There is no release yet. Today the library loads
 > files from packs and folders, reads parts of large ones, and lists the files
-> below a path, from many threads. The watch for changed files comes next: see the
+> below a path, from many threads. A watch reports changed files during development.
+> The first release is described in the
 > [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each minor
 > version can break the API.
 
@@ -187,6 +188,43 @@ list thus also has the other files in that folder, for example the program and t
 pack itself. Put the files of the game into subfolders, and list one of them. The
 list does not go into a link to a folder.
 
+## Load a changed file again
+
+During development, the game can show a changed file at once. The desktop part has a
+watch: the context tells it each place where it looks for a loose file or a file in a
+folder, and a poll finds the files that changed.
+
+```c
+static void load_again(void* user_data, const char* path, size_t path_length) {
+    /* path is the one that the game gave to the load */
+}
+
+rkpk_desktop_watch* watch = NULL;
+rkpk_desktop_watch_create(&watch);
+rkpk_desktop_watch_get_lookup(watch, &desc.lookup); /* before rkpk_context_create */
+
+/* one time in each frame */
+rkpk_desktop_watch_poll(watch, load_again, my_game);
+
+/* at the end: first the context, then the watch */
+rkpk_context_destroy(context);
+rkpk_desktop_watch_destroy(watch);
+```
+
+A poll reports a file that changed, and also a new loose file that replaces a file
+from a pack. It reports the path again when someone deletes the loose file. A file
+counts as changed when it stays the same for 100 ms, because an editor can write a
+file in more than one step. `load_again` can load the file directly, and other
+threads can load at the same time. The watch does not report a new file that the game
+never asked for.
+
+A poll asks the operating system for the state of each recorded file. A released game
+needs no watch. The sample shows a file again after each change, here for 60 seconds:
+
+```sh
+build/debug/samples/show_file --watch 60 data.rkpk -- text/hello.txt
+```
+
 ## Threads
 
 Many threads can load, release, open, read, close and list files of one context at
@@ -196,14 +234,14 @@ the same time, with no lock in the game. Two things are for the game to make sur
   while no other thread uses the context.
 - No thread closes a file while another one uses it.
 
-The allocator and the file functions of the host must work from many threads,
-too. The desktop file functions do. The reasons are in
+The allocator, the file functions and the lookup callback of the host must work from
+many threads, too. The desktop file functions and the watch do. The reasons are in
 [ADR 0010](docs/adr/0010-many-threads-with-one-context.md).
 
 ## The API
 
 The API is in [include/rakit_pack.h](include/rakit_pack.h), and the file
-functions for the desktop are in
+functions and the watch for the desktop are in
 [include/rakit_pack_desktop.h](include/rakit_pack_desktop.h). An engine can
 give its own file functions. The words of the API are in
 [GLOSSARY.md](GLOSSARY.md).

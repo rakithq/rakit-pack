@@ -87,6 +87,8 @@ class MemoryFiles {
   public:
     // Adds or replaces the file at `place`.
     void add(std::string place, std::string text);
+    // Deletes the file at `place`, which is not open.
+    void remove(std::string_view place);
     // Makes each open of `place` give `result`. RKPK_OK stops that.
     void fail_open(std::string place, rkpk_result result);
     // Makes each read of the file at `place` give `result`. RKPK_OK stops

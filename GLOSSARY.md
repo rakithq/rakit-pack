@@ -56,6 +56,10 @@ _Avoid_: Stream, file object, descriptor
 The game or the engine that uses the library. It gives the allocator and the file functions.
 _Avoid_: Client, user, application
 
+**Lookup**:
+One try of the library to find a file at a place: a loose file or a file in a folder source. The host can get a call before each lookup.
+_Avoid_: Probe, query
+
 **Watch**:
-The optional desktop part that reports the paths of loose files that changed, so that the game can load them again.
+The optional desktop part that reports the paths of loose files that changed, so that the game can load them again. It gets the places from the lookups of a context.
 _Avoid_: File monitor, hot reload

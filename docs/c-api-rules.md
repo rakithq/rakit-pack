@@ -109,9 +109,9 @@ Rakit UI) and `RKXX_` is its macro prefix.
    - Alone: `rkpk_source_add`, `rkpk_source_remove` and `rkpk_context_destroy`.
      No other thread uses the context during the call.
 
-   The allocator and the file functions of the host must work from many threads,
-   too. The library makes no threads and has no locks. One thread can use many
-   contexts.
+   The allocator, the file functions and the lookup callback of the host must
+   work from many threads, too. The library makes no threads and has no locks.
+   One thread can use many contexts.
 
 ## 8. Versions
 

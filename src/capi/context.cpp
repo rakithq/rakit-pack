@@ -65,7 +65,8 @@ std::expected<Context*, Error> create_context(const rkpk_context_desc* desc) noe
     }
     const std::uint32_t max_open_files =
         settings->max_open_files == 0 ? RKPK_DEFAULT_MAX_OPEN_FILES : settings->max_open_files;
-    return Context::create(HostAllocator(settings->allocator), *files, max_open_files);
+    return Context::create(HostAllocator(settings->allocator), *files, settings->lookup,
+                           max_open_files);
 }
 
 } // namespace

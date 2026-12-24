@@ -67,7 +67,12 @@ add_library(rakit_pack_desktop_family OBJECT
     src/desktop/watch_list.cpp)
 target_include_directories(rakit_pack_desktop_family PUBLIC src)
 
-# Desktop part: the file functions for the operating system. The only module
+# The watch of loose files, with no C API. Internal; the tests give it fake file
+# states and fake times.
+add_library(rakit_pack_desktop_watch OBJECT src/desktop/loose_file_watch.cpp)
+target_include_directories(rakit_pack_desktop_watch PUBLIC include src)
+
+# Desktop part: the file functions for the operating system and the watch. The only module
 # that calls the operating system, so it is a library of its own. The generic
 # file code comes from the desktop family files
 # (docs/adr/0005-desktop-helpers-as-family-files.md).
@@ -75,7 +80,9 @@ add_library(rakit_pack_desktop
     src/desktop/files.cpp
     src/desktop/folder_walk.cpp
     src/desktop/system_result.cpp
-    $<TARGET_OBJECTS:rakit_pack_desktop_family>)
+    src/desktop/watch.cpp
+    $<TARGET_OBJECTS:rakit_pack_desktop_family>
+    $<TARGET_OBJECTS:rakit_pack_desktop_watch>)
 add_library(rakit::pack_desktop ALIAS rakit_pack_desktop)
 target_include_directories(rakit_pack_desktop PRIVATE src)
 rakit_configure_library(rakit_pack_desktop PREFIX RKPK_DESKTOP VERSION ${PROJECT_VERSION})

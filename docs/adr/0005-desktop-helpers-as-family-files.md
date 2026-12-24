@@ -79,7 +79,9 @@ Option C.
    the file functions for the operating system in `src/desktop/files.cpp`. It
    is a library of its own that the build installs. The family files read a
    whole file only, and Rakit Pack also needs reads at a position from many
-   threads and a "not found" result, so this code is not a family file.)
+   threads and a "not found" result, so this code is not a family file. The API
+   also has a watch, `src/desktop/loose_file_watch.cpp`, which uses the family watch
+   list with its own stamp function and puts a lock around it.)
 
 ## Consequences
 

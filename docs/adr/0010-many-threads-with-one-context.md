@@ -98,8 +98,9 @@ the set of ADR 0002.
   ([ADR 0012](0012-more-than-one-handle-for-an-open-file-on-windows.md)). File
   functions of the game need such a solution too, or a large load holds up a
   small read from the same pack.
-- The allocator and the file functions of the host must work from many threads at
-  the same time. `malloc` and the desktop file functions do.
+- The allocator, the file functions and the lookup callback of the host must work
+  from many threads at the same time. `malloc`, the desktop file functions and the
+  desktop watch do. The watch has a lock of its own, outside the library core.
 - The game must make sure that the functions of the second group run alone, and
   that no thread closes a file while another one uses it. The library does not
   find such a mistake: a check would need the count of option F.

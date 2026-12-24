@@ -115,6 +115,7 @@ rakit_add_test(rakit_pack_capi_tests
         capi/context_tests.cpp
         capi/list_tests.cpp
         capi/load_tests.cpp
+        capi/lookup_tests.cpp
         capi/open_file_tests.cpp
         capi/pack_tests.cpp
         capi/search_tests.cpp
@@ -203,11 +204,14 @@ rakit_add_test(rakit_pack_desktop_tests
         desktop/files_tests.cpp
         desktop/folder_walk_tests.cpp
         desktop/watch_list_tests.cpp
+        desktop/watch_tests.cpp
     LIBRARIES
         rakit::pack_desktop
+        rakit_pack_desktop_watch
         rakit_pack_desktop_family
         rakit_pack_core
         rakit_pack_test_host
+        rakit_test_new_counter
         Threads::Threads)
 
 # Many threads with one context, with files in memory and with the desktop file
@@ -219,6 +223,8 @@ rakit_add_test(rakit_pack_thread_tests
     LIBRARIES
         rakit::pack
         rakit::pack_desktop
+        rakit_pack_desktop_family
+        rakit_pack_desktop_watch
         rakit_pack_core
         rakit_pack_test_host
         Threads::Threads)

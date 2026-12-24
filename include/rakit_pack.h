@@ -348,10 +348,41 @@ typedef struct rkpk_file_functions {
  *   other thread uses the context during such a call. The host makes sure of
  *   that: the library does not find a mistake here.
  *
- * The allocator and the file functions of the host must work from many threads,
- * too. docs/adr/0010-many-threads-with-one-context.md has the reasons.
+ * The allocator, the file functions and the lookup callback of the host must work
+ * from many threads, too. docs/adr/0010-many-threads-with-one-context.md has the
+ * reasons.
  */
 typedef struct rkpk_context rkpk_context;
+
+/**
+ * @brief A callback that sees where a context looks for files, for example to
+ * find out later which of them changed. The watch in rakit_pack_desktop.h gives
+ * one.
+ *
+ * rkpk_file_load and rkpk_file_open look for a loose file next to a pack and for a
+ * file in a folder source. They call the callback before each of these tries, on
+ * the thread of the call, also when no file is there. There is no call for a file
+ * in a pack, for the pack itself, and from rkpk_file_list. A search stops at the
+ * first file that it finds, so there is no call for the sources before that one.
+ *
+ * This struct is frozen: it never changes, so it has no struct_size.
+ */
+typedef struct rkpk_lookup {
+    /** @brief A value that the library gives back to the callback. */
+    void* user_data;
+    /**
+     * @brief Gets the path exactly as the host gave it to the load or the open,
+     * also with a `/` at its start, and the place that the library tries next with
+     * the `open` function of the host. Both texts are UTF-8 with no terminating
+     * zero, and they are valid only during the call.
+     *
+     * The callback cannot stop the search. It must not call functions of the same
+     * context. When more than one thread uses a context, it must work from many
+     * threads at the same time.
+     */
+    void (*callback)(void* user_data, const char* path, size_t path_length, const char* place,
+                     size_t place_length);
+} rkpk_lookup;
 
 /** @brief The maximum number of open files when a description has 0. */
 #define RKPK_DEFAULT_MAX_OPEN_FILES 64
@@ -376,6 +407,12 @@ typedef struct rkpk_context_desc {
      * never grows. A load does not count.
      */
     uint32_t max_open_files;
+    /**
+     * @brief Sees each place where the library looks for a loose file or a file in
+     * a folder source. It is optional: with a null callback, the library calls
+     * nothing.
+     */
+    rkpk_lookup lookup;
 } rkpk_context_desc;
 
 /**

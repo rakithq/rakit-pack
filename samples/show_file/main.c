@@ -3,6 +3,7 @@
  *
  *     show_file SOURCE PATH...
  *     show_file SOURCE... -- PATH...
+ *     show_file --watch SECONDS SOURCE... -- PATH...
  *
  * For example: show_file samples/show_file/data text/hello.txt
  *
@@ -11,7 +12,15 @@
  * smallest host: an allocator, the file functions for the desktop, the sources, and a load with its
  * release. It exits with 0 when all files loaded, with 1 when one did not, and with 2 for a wrong
  * command line.
+ *
+ * With --watch, the program then runs for this many seconds. It polls a watch in each frame, as a
+ * game does, and shows each file again when it changes on the disk.
  */
+#ifndef _WIN32
+/* For nanosleep. */
+#define _POSIX_C_SOURCE 199309L
+#endif
+
 #include "rakit_pack.h"
 #include "rakit_pack_desktop.h"
 
@@ -20,6 +29,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 
 /* The host allocator, on the C heap. malloc does not take an alignment, so the
  * start of the heap block is in front of the aligned block. */
@@ -118,20 +133,61 @@ static int add_source(rkpk_context* context, const char* place) {
     return 1;
 }
 
+/* The watch calls this for each changed file, with the path from the load. */
+static void show_changed_file(void* user_data, const char* path, size_t path_length) {
+    rkpk_context* context = user_data;
+    char text[RKPK_MAX_PATH_LENGTH + 2];
+    if (path_length < sizeof(text)) {
+        memcpy(text, path, path_length);
+        text[path_length] = '\0';
+        printf("\nchanged: ");
+        show_file(context, text);
+        fflush(stdout);
+    }
+}
+
+/* Waits for the next frame. A game draws here. */
+static void end_frame(void) {
+#ifdef _WIN32
+    Sleep(16);
+#else
+    const struct timespec frame = {0, 16 * 1000 * 1000};
+    nanosleep(&frame, NULL);
+#endif
+}
+
+/* Gives the number of seconds in `text`, from 1 to 86,400, or 0 for a wrong text. */
+static long read_seconds(const char* text) {
+    char* end = NULL;
+    const long seconds = strtol(text, &end, 10);
+    return *end == '\0' && seconds >= 1 && seconds <= 86400 ? seconds : 0;
+}
+
 int main(int argc, char** argv) {
-    /* The arguments 1 to source_end - 1 are the sources. */
-    int source_end = 2;
-    int first_path = 2;
-    for (int index = 1; index < argc; ++index) {
+    /* The number of seconds to watch the files, or 0. */
+    long seconds = 0;
+    int first_source = 1;
+    int is_usage_right = 1;
+    if (argc > 1 && strcmp(argv[1], "--watch") == 0) {
+        seconds = argc > 2 ? read_seconds(argv[2]) : 0;
+        is_usage_right = seconds != 0;
+        first_source = 3;
+    }
+
+    /* The arguments first_source to source_end - 1 are the sources. */
+    int source_end = first_source + 1;
+    int first_path = first_source + 1;
+    for (int index = first_source; index < argc; ++index) {
         if (strcmp(argv[index], "--") == 0) {
             source_end = index;
             first_path = index + 1;
             break;
         }
     }
-    if (source_end < 2 || first_path >= argc) {
+    if (!is_usage_right || source_end <= first_source || first_path >= argc) {
         fprintf(stderr, "usage: show_file SOURCE PATH...\n"
                         "       show_file SOURCE... -- PATH...\n"
+                        "       show_file --watch SECONDS SOURCE... -- PATH...\n"
                         "A source is a folder or a pack (.rkpk). The last source wins.\n");
         return 2;
     }
@@ -146,16 +202,27 @@ int main(int argc, char** argv) {
     desc.allocator.allocate = allocate;
     desc.allocator.deallocate = deallocate;
     desc.files = &files;
+    /* The context calls the watch at each load, so the watch lives longer. */
+    rkpk_desktop_watch* watch = NULL;
+    if (seconds > 0) {
+        if (rkpk_desktop_watch_create(&watch) != RKPK_OK) {
+            fprintf(stderr, "cannot make the watch\n");
+            return 1;
+        }
+        rkpk_desktop_watch_get_lookup(watch, &desc.lookup);
+    }
     rkpk_context* context = NULL;
     const rkpk_result result = rkpk_context_create(&desc, &context);
     if (result != RKPK_OK) {
         fprintf(stderr, "cannot make the context: %s\n", result_text(result));
+        rkpk_desktop_watch_destroy(watch);
         return 1;
     }
 
-    for (int index = 1; index < source_end; ++index) {
+    for (int index = first_source; index < source_end; ++index) {
         if (!add_source(context, argv[index])) {
             rkpk_context_destroy(context);
+            rkpk_desktop_watch_destroy(watch);
             return 1;
         }
     }
@@ -164,6 +231,16 @@ int main(int argc, char** argv) {
     for (int index = first_path; index < argc; ++index) {
         loaded = show_file(context, argv[index]) && loaded;
     }
+    fflush(stdout);
+    if (watch != NULL) {
+        /* A frame can take longer than its wait, so the clock tells the end. */
+        const time_t end = time(NULL) + seconds;
+        while (time(NULL) <= end) {
+            rkpk_desktop_watch_poll(watch, show_changed_file, context);
+            end_frame();
+        }
+    }
     rkpk_context_destroy(context);
+    rkpk_desktop_watch_destroy(watch);
     return loaded ? 0 : 1;
 }

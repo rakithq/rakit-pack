@@ -30,7 +30,7 @@ namespace {
 // reads the folder and the new pack in the same way as a game.
 class Library {
   public:
-    Library() : context_(heap_allocator(), desktop_files()) {}
+    Library() : context_(heap_allocator(), desktop_files(), rkpk_lookup{}) {}
 
     std::expected<void, Error> add_folder(const std::string& place) {
         return without_handle(

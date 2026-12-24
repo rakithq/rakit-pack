@@ -274,8 +274,12 @@ TEST_CASE("desktop files load from a place with more than 259 characters") {
     CHECK(RemoveDirectoryW(native(base).c_str()) != 0);
 }
 
-TEST_CASE("desktop files give a read error for a device") {
-    CHECK(DesktopFile("NUL").result() == RKPK_ERROR_FILE_READ);
+// These names are devices in each folder, so no loose file can have them.
+TEST_CASE("desktop files give not found for a device name") {
+    CHECK(DesktopFile("NUL").result() == RKPK_ERROR_NOT_FOUND);
+    const TemporaryFolder folder("files_device");
+    CHECK(DesktopPackHost(folder, "nul").text() == "pack");
+    CHECK(DesktopPackHost(folder, "aux.txt").text() == "pack");
 }
 
 TEST_CASE("desktop files give a read error for a file that another program locks") {
@@ -365,8 +369,10 @@ TEST_CASE("desktop files leave no file open") {
     const DesktopHost host(folder);
 #ifdef _WIN32
     const std::string device = "NUL";
+    constexpr rkpk_result device_result = RKPK_ERROR_NOT_FOUND;
 #else
     const std::string device = "/dev/null";
+    constexpr rkpk_result device_result = RKPK_ERROR_FILE_READ;
 #endif
     // Another part of the program can open a few files too, so there are many
     // rounds, and a small step is no error.
@@ -382,8 +388,7 @@ TEST_CASE("desktop files leave no file open") {
 
     CHECK(level_after([&] { CHECK(host.result("a.txt") == RKPK_OK); }) < rounds / 2);
     CHECK(level_after([&] { CHECK(host.result("sound") == RKPK_ERROR_NOT_FOUND); }) < rounds / 2);
-    CHECK(level_after([&] { CHECK(DesktopFile(device).result() == RKPK_ERROR_FILE_READ); }) <
-          rounds / 2);
+    CHECK(level_after([&] { CHECK(DesktopFile(device).result() == device_result); }) < rounds / 2);
 }
 
 TEST_CASE("desktop files give a read error for a place with a zero byte") {

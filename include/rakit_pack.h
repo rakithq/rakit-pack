@@ -201,8 +201,8 @@ typedef struct rkpk_allocator {
  * `game/data/a.txt` or `game/base.rkpk`. For a file in a folder source, it is
  * the place of the source, a `/` and the path of the file in the folder. The
  * library puts no `/` there when the place of the source ends with `/` or `\`.
- * For a loose file of a pack, the folder that contains the pack takes the place
- * of the source (see rkpk_source_add).
+ * For a loose file of a pack, the library uses the folder that contains the
+ * pack in the same way (see rkpk_source_add).
  *
  * The library calls these functions only during a call of the host, on the
  * thread of that call. They must not call functions of the same context.

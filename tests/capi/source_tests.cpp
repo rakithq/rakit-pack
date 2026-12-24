@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -200,6 +201,16 @@ TEST_CASE("source add gives an invalid path error for a bad start path") {
     }
     // The library looks at the description before it opens the pack.
     CHECK(host.files.open_calls() == 0);
+}
+
+// A wrong length must give an error, as for a place, and no read of the text.
+TEST_CASE("source add does not read a start path with a much too large length") {
+    TestHost host;
+    REQUIRE(host.create() == RKPK_OK);
+    rkpk_source_desc desc = folder_desc("data");
+    desc.start_path = "player";
+    desc.start_path_length = std::numeric_limits<std::size_t>::max() / 2;
+    CHECK(add_fails_with(host, desc) == RKPK_ERROR_INVALID_PATH);
 }
 
 TEST_CASE("source add rejects a null start path with a length") {

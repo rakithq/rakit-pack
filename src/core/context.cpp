@@ -54,7 +54,8 @@ class FilePlace {
 // same loose files. The search tried them for that pack already, so a second try
 // would only cost time.
 bool shares_loose_files(const Source& source, std::span<const Source> later_sources) noexcept {
-    return source.pack != nullptr && std::ranges::any_of(later_sources, [&](const Source& later) {
+    return source.pack != nullptr &&
+           std::ranges::any_of(later_sources, [&](const Source& later) noexcept {
                return later.pack != nullptr && later.has_loose_files() &&
                       later.loose_folder() == source.loose_folder() &&
                       later.start_path() == source.start_path();

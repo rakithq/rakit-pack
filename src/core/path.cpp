@@ -43,6 +43,11 @@ std::expected<std::string_view, Error> check_path(std::string_view path) noexcep
 }
 
 std::expected<std::string_view, Error> check_start_path(std::string_view start_path) noexcept {
+    // First the length, with the two free slashes: with a wrong one from the
+    // host, a look at the end of the text would be outside its memory.
+    if (start_path.size() > std::size_t{RKPK_MAX_PATH_LENGTH} + 2) {
+        return std::unexpected(Error::invalid_path);
+    }
     if (start_path.empty() || start_path == "/") {
         return std::string_view();
     }

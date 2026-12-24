@@ -82,9 +82,14 @@ std::expected<NativeFile, rkpk_result> open_native(const NativePath& name) noexc
     if (handle == INVALID_HANDLE_VALUE) {
         return std::unexpected(open_error(name));
     }
-    // Some names are devices in each folder, for example "con".
+    // Some names are devices in each folder, for example "nul". No file can have
+    // such a name, so it is not there.
+    if (GetFileType(handle) != FILE_TYPE_DISK) {
+        CloseHandle(handle);
+        return std::unexpected(RKPK_ERROR_NOT_FOUND);
+    }
     LARGE_INTEGER size{};
-    if (GetFileType(handle) != FILE_TYPE_DISK || GetFileSizeEx(handle, &size) == 0) {
+    if (GetFileSizeEx(handle, &size) == 0) {
         CloseHandle(handle);
         return std::unexpected(RKPK_ERROR_FILE_READ);
     }

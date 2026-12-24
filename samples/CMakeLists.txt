@@ -24,9 +24,13 @@ if(RAKIT_PACK_BUILD_TESTS)
     set(_show_file_pack "${PROJECT_SOURCE_DIR}/tests/packs/version-1.rkpk")
     add_test(NAME sample_show_file_pack
         COMMAND show_file "${_show_file_pack}" text/lines.txt a/b.txt empty.bin)
-    # The pack is the last source, so its file wins.
+    # The first and the last source have this file, and the last one wins.
+    set(_show_file_patch "${CMAKE_CURRENT_SOURCE_DIR}/show_file/patch")
     add_test(NAME sample_show_file_sources
-        COMMAND show_file "${_show_file_data}" "${_show_file_pack}" -- text/lines.txt text/hello.txt)
+        COMMAND show_file "${_show_file_data}" "${_show_file_pack}" "${_show_file_patch}" --
+            text/hello.txt)
+    set_tests_properties(sample_show_file_sources PROPERTIES
+        PASS_REGULAR_EXPRESSION "Hello from the patch")
     # A command line that is not UTF-8 would break the path rules.
     add_test(NAME sample_show_file_utf8
         COMMAND show_file "${_show_file_data}" text/menü.txt)

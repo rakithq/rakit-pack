@@ -91,12 +91,12 @@ the set of ADR 0002.
 ## Consequences
 
 - Reads of many threads wait only for the disk and for the host functions.
-- On Windows, the desktop file functions open a pack without
-  `FILE_FLAG_OVERLAPPED`, and the system then does the reads of one open file
+- Windows does the reads of one ordinary handle
   [one after the other](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew).
-  The bytes are correct, but a large load can hold up a small read from the same
-  pack. A change of the desktop file functions, or of the ones of the game, can
-  remove this limit, with no change of the C API.
+  So the desktop file functions use more than one handle for an open file there
+  ([ADR 0012](0012-more-than-one-handle-for-an-open-file-on-windows.md)). File
+  functions of the game need such a solution too, or a large load holds up a
+  small read from the same pack.
 - The allocator and the file functions of the host must work from many threads at
   the same time. `malloc` and the desktop file functions do.
 - The game must make sure that the functions of the second group run alone, and

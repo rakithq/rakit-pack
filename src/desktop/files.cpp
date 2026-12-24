@@ -15,7 +15,11 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include <array>
+#include <atomic>
+#include <bit>
 #include <cstdlib>
+#include <new>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -33,9 +37,15 @@ using rakit::pack::desktop::NativePath;
 // bytes after it, and a read past it is an error there.
 constexpr std::uint64_t max_position = std::numeric_limits<std::int64_t>::max();
 
-// The largest read of one call to the operating system. Windows takes a size
-// of 32 bits, and macOS refuses a size above 2 GiB.
+// The largest read of one call to the operating system.
+#ifdef _WIN32
+// Windows sends all of a large read to the disk at once, and a small read of
+// another thread then waits behind it, also with a handle of its own.
+constexpr std::size_t max_read_size = std::size_t{1} << 20U;
+#else
+// macOS refuses a size above 2 GiB.
 constexpr std::size_t max_read_size = std::size_t{1} << 30U;
+#endif
 
 // An open file, in the form that the library keeps it, and its size.
 struct NativeFile {
@@ -44,6 +54,95 @@ struct NativeFile {
 };
 
 #ifdef _WIN32
+
+constexpr DWORD share_all = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
+// An open file. Windows does the reads of one handle one after the other, so
+// reads at the same time need more than one handle.
+struct OpenFile {
+    // Bit N is set while a read has handles[N].
+    std::atomic<std::uint32_t> taken;
+    // The first handle is there from the open to the close. A read makes one of
+    // the others when it takes it for the first time.
+    std::array<HANDLE, std::numeric_limits<std::uint32_t>::digits> handles;
+    // Which file the first handle has. A read cannot ask for it: the question
+    // waits for the reads of that handle.
+    std::expected<FILE_ID_INFO, rkpk_result> id;
+};
+
+std::expected<FILE_ID_INFO, rkpk_result> file_id(HANDLE handle) noexcept {
+    FILE_ID_INFO info{};
+    if (GetFileInformationByHandleEx(handle, FileIdInfo, &info, sizeof(info)) == 0) {
+        return std::unexpected(RKPK_ERROR_FILE_READ);
+    }
+    return info;
+}
+
+// Makes one more handle for an open file.
+std::expected<HANDLE, rkpk_result> open_again(const OpenFile& file) noexcept {
+    HANDLE next = ReOpenFile(file.handles.front(), GENERIC_READ, share_all, 0);
+    if (next == INVALID_HANDLE_VALUE) {
+        return std::unexpected(RKPK_ERROR_FILE_READ);
+    }
+    // On a network drive, Windows opens the path again, and another program can
+    // have put a new file there. The bytes of two files must not mix.
+    const std::expected<FILE_ID_INFO, rkpk_result> next_id = file_id(next);
+    if (!file.id || !next_id || std::memcmp(&*file.id, &*next_id, sizeof(FILE_ID_INFO)) != 0) {
+        CloseHandle(next);
+        return std::unexpected(RKPK_ERROR_FILE_READ);
+    }
+    return next;
+}
+
+// A handle of an open file for one read. No other read has it, except when
+// there is no free one or Windows gives no more: then reads share the first
+// handle, and wait for each other.
+class ReadHandle {
+  public:
+    explicit ReadHandle(OpenFile& file) noexcept : file_(file), bit_(take_free(file.taken)) {
+        if (bit_ == 0) {
+            return;
+        }
+        HANDLE& handle = file.handles.at(static_cast<std::size_t>(std::countr_zero(bit_)));
+        if (handle == nullptr) {
+            const std::expected<HANDLE, rkpk_result> next = open_again(file);
+            if (!next) {
+                // Not an error for the game: the read shares the first handle.
+                return;
+            }
+            handle = *next;
+        }
+        handle_ = handle;
+    }
+    ~ReadHandle() { file_.taken.fetch_and(~bit_, std::memory_order_release); }
+    ReadHandle(const ReadHandle&) = delete;
+    ReadHandle& operator=(const ReadHandle&) = delete;
+    ReadHandle(ReadHandle&&) = delete;
+    ReadHandle& operator=(ReadHandle&&) = delete;
+
+    [[nodiscard]] HANDLE get() const noexcept { return handle_; }
+
+  private:
+    // Sets the lowest bit that is not set, and gives it, or 0 when all are set.
+    // One thread thus always has the same handle: Windows reads ahead for each
+    // handle.
+    static std::uint32_t take_free(std::atomic<std::uint32_t>& taken) noexcept {
+        std::uint32_t before = taken.load(std::memory_order_relaxed);
+        while (true) {
+            const std::uint32_t free = ~before & (before + 1);
+            if (free == 0 ||
+                taken.compare_exchange_weak(before, before | free, std::memory_order_acquire,
+                                            std::memory_order_relaxed)) {
+                return free;
+            }
+        }
+    }
+
+    OpenFile& file_;
+    HANDLE handle_ = file_.handles.front();
+    // The bit of this read in OpenFile::taken, or 0.
+    std::uint32_t bit_;
+};
 
 // The result for the error of a failed open.
 rkpk_result open_error(const NativePath& name) noexcept {
@@ -76,9 +175,8 @@ rkpk_result open_error(const NativePath& name) noexcept {
 std::expected<NativeFile, rkpk_result> open_native(const NativePath& name) noexcept {
     // The share modes let an editor or a build save the file while the game
     // has it open.
-    HANDLE handle = CreateFileW(name.get(), GENERIC_READ,
-                                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE handle = CreateFileW(name.get(), GENERIC_READ, share_all, nullptr, OPEN_EXISTING,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         return std::unexpected(open_error(name));
     }
@@ -93,20 +191,29 @@ std::expected<NativeFile, rkpk_result> open_native(const NativePath& name) noexc
         CloseHandle(handle);
         return std::unexpected(RKPK_ERROR_FILE_READ);
     }
-    return NativeFile{.handle = handle, .size = static_cast<std::uint64_t>(size.QuadPart)};
+    void* memory = std::malloc(sizeof(OpenFile));
+    if (memory == nullptr) {
+        CloseHandle(handle);
+        return std::unexpected(RKPK_ERROR_OUT_OF_MEMORY);
+    }
+    auto* file = new (memory) OpenFile{};
+    file->handles.front() = handle;
+    file->id = file_id(handle);
+    return NativeFile{.handle = file, .size = static_cast<std::uint64_t>(size.QuadPart)};
 }
 
 // Reads up to `size` bytes at `position`, and gives the number of bytes, which
 // is 0 at the end of the file.
-std::expected<std::size_t, rkpk_result> read_native(void* handle, std::uint64_t position,
+std::expected<std::size_t, rkpk_result> read_native(void* file, std::uint64_t position,
                                                     void* buffer, std::size_t size) noexcept {
+    const ReadHandle handle(*static_cast<OpenFile*>(file));
     // With an OVERLAPPED, a read has its own position, so that threads can
-    // read from one handle at the same time.
+    // share a handle.
     OVERLAPPED at{};
     at.Offset = static_cast<DWORD>(position & 0xFFFFFFFFU);
     at.OffsetHigh = static_cast<DWORD>(position >> 32U);
     DWORD count = 0;
-    if (ReadFile(handle, buffer, static_cast<DWORD>(size), &count, &at) == 0 &&
+    if (ReadFile(handle.get(), buffer, static_cast<DWORD>(size), &count, &at) == 0 &&
         GetLastError() != ERROR_HANDLE_EOF) {
         return std::unexpected(RKPK_ERROR_FILE_READ);
     }
@@ -114,7 +221,13 @@ std::expected<std::size_t, rkpk_result> read_native(void* handle, std::uint64_t 
 }
 
 void close_native(void* handle) noexcept {
-    CloseHandle(handle);
+    auto* file = static_cast<OpenFile*>(handle);
+    for (HANDLE each : file->handles) {
+        if (each != nullptr) {
+            CloseHandle(each);
+        }
+    }
+    std::free(file);
 }
 
 #else

@@ -55,7 +55,10 @@ extern "C" {
  *   for a place with a zero byte or, on Windows, a place that is not valid
  *   UTF-8.
  * - An open needs memory for the place, from the C heap, and gives it back
- *   before it returns.
+ *   before it returns. On Windows, an open file also has a small block from the
+ *   C heap until its close.
+ * - Many threads can read one open file at the same time. On Windows, the file
+ *   then has more than one handle of the system, 32 at most, until its close.
  * - Another program can write, rename or delete a file while it is open.
  *
  * @param out_functions Gets the functions. Set its struct_size first. On

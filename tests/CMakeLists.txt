@@ -100,23 +100,32 @@ add_library(rakit_pack_test_host STATIC support/test_host.cpp)
 target_include_directories(rakit_pack_test_host PUBLIC support)
 target_link_libraries(rakit_pack_test_host PUBLIC rakit::pack)
 
-# Main seam: the public C API, used the way a host uses it.
+# Main seam: the public C API, used the way a host uses it. The tests take only
+# the checksum from the core, to make broken packs.
 rakit_add_test(rakit_pack_capi_tests
     SOURCES
         capi/build_options_tests.cpp
         capi/context_tests.cpp
         capi/load_tests.cpp
+        capi/pack_tests.cpp
         capi/source_tests.cpp
         capi/version_tests.cpp
-    LIBRARIES rakit_pack_test_host rakit_test_new_counter)
+    LIBRARIES rakit_pack_core rakit_pack_test_host rakit_test_new_counter)
 # The bits that rkpk_get_build_options() must give for the CMake options of
 # this build. Rakit Pack has no build options.
-target_compile_definitions(rakit_pack_capi_tests PRIVATE RAKIT_TEST_BUILD_OPTIONS=0U)
+target_compile_definitions(rakit_pack_capi_tests PRIVATE
+    RAKIT_TEST_BUILD_OPTIONS=0U
+    RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
 
-# Module seam: the path rules.
+# Module seams: the pack reader, the path rules and the checksum.
 rakit_add_test(rakit_pack_core_tests
-    SOURCES core/path_tests.cpp
-    LIBRARIES rakit_pack_core)
+    SOURCES
+        core/pack_list_tests.cpp
+        core/path_tests.cpp
+        core/xxh64_tests.cpp
+    LIBRARIES rakit_pack_core rakit_pack_test_host)
+target_compile_definitions(rakit_pack_core_tests PRIVATE
+    RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
 
 # The desktop part with real files, and the desktop family files with real files
 # and fake file states (the desktop helpers ADR in docs/adr).

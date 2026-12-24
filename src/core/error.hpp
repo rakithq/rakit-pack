@@ -15,6 +15,9 @@ enum class Error : std::uint8_t {
     not_found,
     file_read,
     invalid_handle,
+    invalid_pack,
+    unsupported_pack,
+    checksum,
 };
 
 } // namespace rakit::pack

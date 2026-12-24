@@ -24,8 +24,10 @@ option(RAKIT_PACK_BUILD_BENCHMARKS "Build the benchmarks of the C API (for devel
 # The core: all behavior, in C++. Internal; tests at module seams use it.
 add_library(rakit_pack_core OBJECT
     src/core/context.cpp
+    src/core/pack_list.cpp
     src/core/path.cpp
-    src/core/source_list.cpp)
+    src/core/source_list.cpp
+    src/core/xxh64.cpp)
 target_include_directories(rakit_pack_core PUBLIC include src)
 target_compile_definitions(rakit_pack_core PRIVATE
     $<$<BOOL:${BUILD_SHARED_LIBS}>:RKPK_SHARED RKPK_BUILD>)

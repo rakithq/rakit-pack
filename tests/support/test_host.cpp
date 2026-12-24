@@ -190,11 +190,21 @@ std::size_t MemoryFiles::open_files() const noexcept {
 }
 
 rkpk_source TestHost::add_folder(std::string_view place) const noexcept {
+    return add_source(RKPK_SOURCE_KIND_FOLDER, place, 0);
+}
+
+rkpk_source TestHost::add_pack(std::string_view place, rkpk_source_flags flags) const noexcept {
+    return add_source(RKPK_SOURCE_KIND_PACK, place, flags);
+}
+
+rkpk_source TestHost::add_source(rkpk_source_kind kind, std::string_view place,
+                                 rkpk_source_flags flags) const noexcept {
     rkpk_source_desc source{};
     source.struct_size = sizeof(source);
-    source.kind = RKPK_SOURCE_KIND_FOLDER;
+    source.kind = kind;
     source.place = place.data();
     source.place_length = place.size();
+    source.flags = flags;
     rkpk_source handle = 0;
     rkpk_source_add(context, &source, &handle);
     return handle;

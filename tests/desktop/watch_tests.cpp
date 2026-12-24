@@ -221,6 +221,20 @@ TEST_CASE("watch callback can load the changed file and files that are new to th
     CHECK(game.settle() == Paths{"b.txt99"});
 }
 
+TEST_CASE("watch gives all of many files that change together") {
+    WatchedHost game;
+    game.host.add_folder("data");
+    Paths expected;
+    for (int index = 0; index < 100; ++index) {
+        expected.push_back(std::to_string(index) + ".txt");
+        CHECK(game.host.load(expected.back()).result == RKPK_ERROR_NOT_FOUND);
+    }
+    for (const std::string& path : expected) {
+        game.save("data/" + path, "new");
+    }
+    CHECK(game.settle() == expected);
+}
+
 TEST_CASE("watch poll from its callback does nothing") {
     WatchedHost game;
     game.host.add_folder("data");

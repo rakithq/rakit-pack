@@ -69,6 +69,9 @@ TEST_CASE("search takes each form of a start path as the same one") {
         CHECK(host.load("player/a.txt").text == "mod");
         CHECK(host.load("a.txt").result == RKPK_ERROR_NOT_FOUND);
     }
+}
+
+TEST_CASE("search takes null, an empty text and a slash as no start path") {
     for (const std::string_view start_path :
          {std::string_view(), std::string_view(""), std::string_view("/")}) {
         TestHost host;

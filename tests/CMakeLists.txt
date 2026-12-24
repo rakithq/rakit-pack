@@ -79,6 +79,13 @@ if(Python3_FOUND AND NOT WIN32)
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_abi_structs.sh ${PROJECT_SOURCE_DIR})
 endif()
 
+# The stored pack is the one that its script makes from docs/pack-format.md,
+# with no code of the library.
+if(Python3_FOUND AND NOT WIN32)
+    add_test(NAME rakit_pack_stored_pack
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/packs/make_version_1.py)
+endif()
+
 # Test of the benchmark comparison, with fake benchmark programs. It needs
 # Python 3.
 if(Python3_FOUND AND NOT WIN32)
@@ -126,6 +133,26 @@ rakit_add_test(rakit_pack_core_tests
     LIBRARIES rakit_pack_core rakit_pack_test_host)
 target_compile_definitions(rakit_pack_core_tests PRIVATE
     RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
+
+if(RAKIT_PACK_BUILD_TOOL)
+    # Module seam: the pack writer. Tool seam: rakit-pack with real folders, its
+    # output and its exit codes.
+    rakit_add_test(rakit_pack_tool_tests
+        SOURCES
+            tool/make_tests.cpp
+            tool/pack_writer_tests.cpp
+            tool/path_problems_tests.cpp
+            tool/text_tests.cpp
+        LIBRARIES rakit_pack_tool_parts)
+    target_compile_definitions(rakit_pack_tool_tests PRIVATE
+        RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
+    add_test(NAME rakit_pack_tool_program
+        COMMAND ${CMAKE_COMMAND}
+            -DTOOL=$<TARGET_FILE:rakit_pack_tool>
+            -DPACKS=${CMAKE_CURRENT_SOURCE_DIR}/packs
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tool_program
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tool/check_tool.cmake)
+endif()
 
 # The desktop part with real files, and the desktop family files with real files
 # and fake file states (the desktop helpers ADR in docs/adr).

@@ -1,0 +1,26 @@
+#pragma once
+
+#include "path_problems.hpp"
+
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace rakit::pack::tool {
+
+// What a pack of a folder has. All lists are in the byte order of the paths,
+// which start at the folder and have "/" between the names.
+struct FolderScan {
+    std::vector<std::string> files;
+    // The files and folders that a pack does not take, and why.
+    std::vector<Problem> ignored;
+    // What the scan cannot read, and what is not a file or a folder.
+    std::vector<Problem> problems;
+};
+
+// Finds all files of `folder`. It ignores the file `pack`, which can be a pack
+// that an earlier run put into the folder.
+[[nodiscard]] FolderScan scan_folder(const std::filesystem::path& folder,
+                                     const std::filesystem::path& pack);
+
+} // namespace rakit::pack::tool

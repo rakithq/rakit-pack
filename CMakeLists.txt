@@ -18,6 +18,7 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(RakitBuild)
 
 option(RAKIT_PACK_BUILD_TESTS "Build the tests of Rakit Pack" ${PROJECT_IS_TOP_LEVEL})
+option(RAKIT_PACK_BUILD_TOOL "Build the tool rakit-pack, which makes packs" ${PROJECT_IS_TOP_LEVEL})
 option(RAKIT_PACK_BUILD_SAMPLES "Build the sample programs" ${PROJECT_IS_TOP_LEVEL})
 option(RAKIT_PACK_BUILD_BENCHMARKS "Build the benchmarks of the C API (for development only)" OFF)
 
@@ -63,6 +64,10 @@ add_library(rakit::pack_desktop ALIAS rakit_pack_desktop)
 target_include_directories(rakit_pack_desktop PRIVATE src)
 rakit_configure_library(rakit_pack_desktop PREFIX RKPK_DESKTOP VERSION ${PROJECT_VERSION})
 target_link_libraries(rakit_pack_desktop PUBLIC rakit_pack)
+
+if(RAKIT_PACK_BUILD_TOOL)
+    add_subdirectory(tool)
+endif()
 
 if(RAKIT_PACK_BUILD_TESTS)
     enable_testing()

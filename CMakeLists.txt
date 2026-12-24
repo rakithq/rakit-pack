@@ -18,27 +18,57 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 include(RakitBuild)
 
 option(RAKIT_PACK_BUILD_TESTS "Build the tests of Rakit Pack" ${PROJECT_IS_TOP_LEVEL})
+option(RAKIT_PACK_BUILD_SAMPLES "Build the sample programs" ${PROJECT_IS_TOP_LEVEL})
 option(RAKIT_PACK_BUILD_BENCHMARKS "Build the benchmarks of the C API (for development only)" OFF)
 
+# The core: all behavior, in C++. Internal; tests at module seams use it.
+add_library(rakit_pack_core OBJECT
+    src/core/context.cpp
+    src/core/path.cpp
+    src/core/source_list.cpp)
+target_include_directories(rakit_pack_core PUBLIC include src)
+target_compile_definitions(rakit_pack_core PRIVATE
+    $<$<BOOL:${BUILD_SHARED_LIBS}>:RKPK_SHARED RKPK_BUILD>)
+
+# The public library: the stable C API over the core.
 add_library(rakit_pack
-    src/build_options.cpp
-    src/version.cpp)
+    src/capi/build_options.cpp
+    src/capi/context.cpp
+    src/capi/file.cpp
+    src/capi/source.cpp
+    src/capi/version.cpp
+    $<TARGET_OBJECTS:rakit_pack_core>)
 add_library(rakit::pack ALIAS rakit_pack)
+target_include_directories(rakit_pack PRIVATE src)
 rakit_configure_library(rakit_pack PREFIX RKPK VERSION ${PROJECT_VERSION})
 
-# Desktop helpers: the shared desktop file code (the desktop family files of
-# docs/adr/0005-desktop-helpers-as-family-files.md). The only module that
-# calls the operating system, so the core does not use it. It has no public
-# desktop API yet, so it is not installed.
-add_library(rakit_pack_desktop STATIC
+# The desktop family files. Internal; their tests use them, also when the
+# desktop part is a shared library, which does not export them.
+add_library(rakit_pack_desktop_family OBJECT
     src/desktop/file_system.cpp
     src/desktop/native_path.cpp
     src/desktop/watch_list.cpp)
+target_include_directories(rakit_pack_desktop_family PUBLIC src)
+
+# Desktop part: the file functions for the operating system. The only module
+# that calls the operating system, so it is a library of its own. The generic
+# file code comes from the desktop family files
+# (docs/adr/0005-desktop-helpers-as-family-files.md).
+add_library(rakit_pack_desktop
+    src/desktop/files.cpp
+    $<TARGET_OBJECTS:rakit_pack_desktop_family>)
+add_library(rakit::pack_desktop ALIAS rakit_pack_desktop)
 target_include_directories(rakit_pack_desktop PRIVATE src)
+rakit_configure_library(rakit_pack_desktop PREFIX RKPK_DESKTOP VERSION ${PROJECT_VERSION})
+target_link_libraries(rakit_pack_desktop PUBLIC rakit_pack)
 
 if(RAKIT_PACK_BUILD_TESTS)
     enable_testing()
     add_subdirectory(tests)
+endif()
+
+if(RAKIT_PACK_BUILD_SAMPLES)
+    add_subdirectory(samples)
 endif()
 
 if(RAKIT_PACK_BUILD_BENCHMARKS)

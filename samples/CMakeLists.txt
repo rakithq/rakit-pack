@@ -1,0 +1,29 @@
+# Sample programs.
+
+# show_file: loads files from a folder and shows them.
+add_executable(show_file show_file/main.c)
+target_link_libraries(show_file PRIVATE rakit::pack rakit::pack_desktop)
+# The static Rakit Pack libraries need the C++ standard library.
+set_target_properties(show_file PROPERTIES LINKER_LANGUAGE CXX)
+if(MSVC)
+    # With this manifest, Windows gives the command line as UTF-8, as the C API
+    # takes it.
+    target_sources(show_file PRIVATE show_file/utf8.manifest)
+endif()
+
+if(RAKIT_PACK_BUILD_TESTS)
+    set(_show_file_data "${CMAKE_CURRENT_SOURCE_DIR}/show_file/data")
+    add_test(NAME sample_show_file
+        COMMAND show_file "${_show_file_data}" text/hello.txt /level/first.txt)
+    # The program also shows why a file did not load. CTest looks only at the
+    # text here, not at the exit code.
+    add_test(NAME sample_show_file_not_found
+        COMMAND show_file "${_show_file_data}" text/missing.txt)
+    set_tests_properties(sample_show_file_not_found PROPERTIES
+        PASS_REGULAR_EXPRESSION "text/missing.txt: not found")
+    # A command line that is not UTF-8 would break the path rules.
+    add_test(NAME sample_show_file_utf8
+        COMMAND show_file "${_show_file_data}" text/menü.txt)
+    set_tests_properties(sample_show_file_utf8 PROPERTIES
+        PASS_REGULAR_EXPRESSION "text/men.*: not found")
+endif()

@@ -16,12 +16,16 @@ Rakit UI) and `RKXX_` is its macro prefix.
 
 1. One main public header per library. The library can add a header for an
    optional part (for example `rakit_<name>_debug.h`), with the same
-   `RKXX_API` macro. Each header compiles as C11 and as C++ with no warnings
+   `RKXX_API` macro. An optional part that is a library of its own (for
+   example the desktop helpers) has its own export macro,
+   `RKXX_<PART>_API`, because a shared build exports it from its own
+   library. Each header compiles as C11 and as C++ with no warnings
    at the project warning level, and the C11 host program includes it.
 2. The main header includes only `<stddef.h>` and `<stdint.h>`. A header
    for an optional part includes only the main header.
 3. All declarations are inside `extern "C"` for C++.
-4. Each exported function has the `RKXX_API` macro.
+4. Each exported function has the `RKXX_API` macro, or the macro of its
+   optional library (rule 1.1).
 5. Macros that a C++ host can expand use `RKXX_U32(x)` (or a similar helper)
    for casts, not C-style casts, so that `-Wold-style-cast` stays quiet.
 6. Each declaration has a Doxygen comment (`@brief`, `@param`, `@return`).

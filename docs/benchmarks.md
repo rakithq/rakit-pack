@@ -20,7 +20,7 @@ TEXT.
 | --- | --- | --- |
 | `get_version` | 10,000,000 calls of `rkpk_get_version` | none |
 
-The library cannot load files yet, so there are no benchmarks of packs and no
+The library has no packs yet, so there are no benchmarks of packs and no
 performance targets here. They come with the code that they measure.
 
 ## Compare with the base and the last release in CI

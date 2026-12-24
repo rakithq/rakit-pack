@@ -1,0 +1,2 @@
+Hello from a loose file.
+The game asked for "text/hello.txt".

@@ -26,8 +26,14 @@ set(RAKIT_EXPECTED_BUILD_OPTIONS "0U" CACHE STRING
     "The bits that rkpk_get_build_options() must give")
 
 add_library(foreign_rakit_pack STATIC
-    "${RAKIT_SOURCE_DIR}/src/build_options.cpp"
-    "${RAKIT_SOURCE_DIR}/src/version.cpp")
+    "${RAKIT_SOURCE_DIR}/src/capi/build_options.cpp"
+    "${RAKIT_SOURCE_DIR}/src/capi/context.cpp"
+    "${RAKIT_SOURCE_DIR}/src/capi/file.cpp"
+    "${RAKIT_SOURCE_DIR}/src/capi/source.cpp"
+    "${RAKIT_SOURCE_DIR}/src/capi/version.cpp"
+    "${RAKIT_SOURCE_DIR}/src/core/context.cpp"
+    "${RAKIT_SOURCE_DIR}/src/core/path.cpp"
+    "${RAKIT_SOURCE_DIR}/src/core/source_list.cpp")
 target_include_directories(foreign_rakit_pack
     PUBLIC "${RAKIT_SOURCE_DIR}/include"
     PRIVATE "${RAKIT_SOURCE_DIR}/src")

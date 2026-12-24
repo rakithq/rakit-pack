@@ -11,6 +11,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using rakit::test::EditablePack;
 using rakit::test::Loaded;
@@ -211,6 +212,39 @@ TEST_CASE("pack add gives an error for a missing, broken or newer pack") {
     CHECK(add_fails_with(host, "text.rkpk") == RKPK_ERROR_INVALID_PACK);
     CHECK(add_fails_with(host, "newer.rkpk") == RKPK_ERROR_UNSUPPORTED_PACK);
     CHECK(add_fails_with(host, "locked.rkpk") == RKPK_ERROR_FILE_READ);
+}
+
+// A newer pack is not a broken one: the game can then ask for an update.
+TEST_CASE("pack add tells a newer pack from a broken one") {
+    TestHost host;
+    REQUIRE(host.create() == RKPK_OK);
+    const auto result_for = [&host](std::string bytes) {
+        host.files.add("test.rkpk", std::move(bytes));
+        return add_fails_with(host, "test.rkpk");
+    };
+    // The header of a newer format can be shorter or longer, with other fields.
+    const std::string newer("RKPK\x02\0\0\0", 8);
+    CHECK(result_for(newer) == RKPK_ERROR_UNSUPPORTED_PACK);
+    CHECK(result_for(newer + std::string(24, '\xFF')) == RKPK_ERROR_UNSUPPORTED_PACK);
+    CHECK(result_for(newer + std::string(500, '\xFF')) == RKPK_ERROR_UNSUPPORTED_PACK);
+    // An unknown compression of one file.
+    EditablePack compressed(stored_pack());
+    compressed.set<std::uint16_t>(compressed.entry(3) + 38, 1);
+    compressed.set<std::uint64_t>(compressed.entry(3) + 16, 5000);
+    compressed.seal();
+    CHECK(result_for(compressed.bytes) == RKPK_ERROR_UNSUPPORTED_PACK);
+
+    // A broken header, a broken file list and a pack that was cut.
+    std::string header = stored_pack();
+    header.at(40) = 1;
+    CHECK(result_for(header) == RKPK_ERROR_INVALID_PACK);
+    EditablePack list(stored_pack());
+    list.set<std::uint64_t>(list.entry(1), 0);
+    list.seal();
+    CHECK(result_for(list.bytes) == RKPK_ERROR_INVALID_PACK);
+    for (const std::size_t size : {0U, 8U, 63U, 64U, 1000U, 1283U}) {
+        CHECK(result_for(stored_pack().substr(0, size)) == RKPK_ERROR_INVALID_PACK);
+    }
 }
 
 TEST_CASE("pack add reports a failed read of the header and of the file list") {

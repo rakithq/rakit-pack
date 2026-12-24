@@ -112,3 +112,14 @@ extern "C" rkpk_result rkpk_file_close(rkpk_context* context, rkpk_file file) {
     const std::expected<void, Error> closed = from_handle(context)->close(file);
     return closed ? RKPK_OK : to_result(closed.error());
 }
+
+extern "C" rkpk_result rkpk_file_list(rkpk_context* context, const char* path,
+                                      std::size_t path_length, rkpk_list_callback callback,
+                                      void* user_data) {
+    if (context == nullptr || callback == nullptr || (path == nullptr && path_length > 0)) {
+        return RKPK_ERROR_INVALID_ARGUMENT;
+    }
+    const std::expected<void, Error> listed =
+        from_handle(context)->list(std::string_view(path, path_length), callback, user_data);
+    return listed ? RKPK_OK : to_result(listed.error());
+}

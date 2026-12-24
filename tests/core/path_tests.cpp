@@ -7,8 +7,8 @@
 #include <string>
 #include <string_view>
 
+using rakit::pack::check_folder_path;
 using rakit::pack::check_path;
-using rakit::pack::check_start_path;
 using rakit::pack::Error;
 using rakit::pack::remove_start_path;
 
@@ -34,12 +34,12 @@ bool is_accepted(std::string_view path) {
 
 // True when the rules accept `start_path` and give it as `expected`.
 bool is_start_path(std::string_view start_path, std::string_view expected) {
-    const std::expected<std::string_view, Error> checked = check_start_path(start_path);
+    const std::expected<std::string_view, Error> checked = check_folder_path(start_path);
     return checked && *checked == expected;
 }
 
 bool is_refused_start_path(std::string_view start_path) {
-    const std::expected<std::string_view, Error> checked = check_start_path(start_path);
+    const std::expected<std::string_view, Error> checked = check_folder_path(start_path);
     return !checked && checked.error() == Error::invalid_path;
 }
 

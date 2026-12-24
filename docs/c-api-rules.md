@@ -103,8 +103,9 @@ Rakit UI) and `RKXX_` is its macro prefix.
    ([ADR 0010](adr/0010-many-threads-with-one-context.md); this replaces the
    family rule "one thread uses a context at a time"):
    - From many threads at the same time: `rkpk_file_load`, `rkpk_file_release`,
-     `rkpk_file_open`, `rkpk_file_get_size`, `rkpk_file_read` and
-     `rkpk_file_close`. No thread closes an open file while another one uses it.
+     `rkpk_file_open`, `rkpk_file_get_size`, `rkpk_file_read`, `rkpk_file_close`
+     and `rkpk_file_list`. No thread closes an open file while another one uses
+     it.
    - Alone: `rkpk_source_add`, `rkpk_source_remove` and `rkpk_context_destroy`.
      No other thread uses the context during the call.
 

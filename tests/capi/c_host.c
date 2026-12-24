@@ -26,6 +26,14 @@ static void* allocate(void* user_data, size_t size, size_t alignment, rkpk_memor
     return memory[(*live)++];
 }
 
+static rkpk_list_action count_file(void* user_data, const char* path, size_t path_length) {
+    int* count = user_data;
+    (void)path;
+    (void)path_length;
+    ++*count;
+    return RKPK_LIST_CONTINUE;
+}
+
 static void deallocate(void* user_data, void* block, size_t size, size_t alignment,
                        rkpk_memory_tag tag) {
     int* live = user_data;
@@ -79,6 +87,9 @@ int main(void) {
     CHECK(rkpk_file_read(context, file, 0, bytes, sizeof(bytes), &size) ==
           RKPK_ERROR_INVALID_HANDLE);
     CHECK(rkpk_file_close(context, file) == RKPK_ERROR_INVALID_HANDLE);
+    int count = 0;
+    CHECK(rkpk_file_list(context, "/", 1, count_file, &count) == RKPK_OK);
+    CHECK(count == 0);
     CHECK(rkpk_context_destroy(context) == RKPK_OK);
     CHECK(live == 0);
     return 0;

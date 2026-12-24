@@ -43,7 +43,7 @@ struct ListedFile {
 };
 
 // What the reader says about a pack.
-struct Listed {
+struct PackContents {
     rkpk_result result = RKPK_OK;
     std::vector<ListedFile> files;
     // False when the list breaks a rule.
@@ -74,7 +74,7 @@ bool check_header(const std::string& bytes) {
 
 // Checks each file of the list against the rules of the format, with none of
 // the numbers that the reader worked out.
-bool check_files(const pack::PackList& list, std::string_view bytes, Listed& listed) {
+bool check_files(const pack::PackList& list, std::string_view bytes, PackContents& contents) {
     std::uint64_t files_end = header_size;
     std::string_view last_path;
     for (std::uint32_t index = 0; index < list.file_count(); ++index) {
@@ -93,7 +93,7 @@ bool check_files(const pack::PackList& list, std::string_view bytes, Listed& lis
         }
         const std::string_view file_bytes = bytes.substr(static_cast<std::size_t>(file.position),
                                                          static_cast<std::size_t>(file.size));
-        listed.files.push_back({
+        contents.files.push_back({
             .path = std::string(file.path),
             .bytes = std::string(file_bytes),
             .has_right_checksum = checksum_of(file_bytes) == file.checksum,
@@ -105,31 +105,31 @@ bool check_files(const pack::PackList& list, std::string_view bytes, Listed& lis
     return !list.find(std::string_view("\0", 1)).has_value();
 }
 
-// Lists the files with the reader itself, because the C API has no list yet.
-Listed list_files(const std::string& bytes) {
+// Lists the files with the reader itself. The C API must give the same list.
+PackContents read_contents(const std::string& bytes) {
     CountingAllocator allocator;
     MemoryFiles files;
     files.add(std::string(place), bytes);
     const rkpk_file_functions functions = files.interface();
-    Listed listed;
+    PackContents contents;
     {
         const std::expected<pack::HostFile, pack::Error> file =
             pack::HostFile::open(functions, place);
         const std::expected<pack::PackList, pack::Error> list =
             pack::PackList::read(pack::HostAllocator(allocator.interface()), *file);
         if (list) {
-            listed.passed = check_header(bytes) && check_files(*list, bytes, listed);
+            contents.passed = check_header(bytes) && check_files(*list, bytes, contents);
         } else {
-            listed.result = expected_result(list.error());
-            listed.passed = listed.result != RKPK_OK;
+            contents.result = expected_result(list.error());
+            contents.passed = contents.result != RKPK_OK;
         }
         // A wrong size in a pack must not become the size of an allocation.
-        listed.passed = listed.passed && allocator.total_allocations() <= 1 &&
-                        allocator.last_size() <= bytes.size();
+        contents.passed = contents.passed && allocator.total_allocations() <= 1 &&
+                          allocator.last_size() <= bytes.size();
     }
-    listed.passed = listed.passed && allocator.live_allocations() == 0 && allocator.errors() == 0 &&
-                    files.open_files() == 0;
-    return listed;
+    contents.passed = contents.passed && allocator.live_allocations() == 0 &&
+                      allocator.errors() == 0 && files.open_files() == 0;
+    return contents;
 }
 
 // Opens a file of the pack and reads it in parts, which must have the bytes of
@@ -164,10 +164,32 @@ bool read_file_parts(const TestHost& host, const ListedFile& file) {
            rkpk_file_close(host.context, open) == RKPK_ERROR_INVALID_HANDLE;
 }
 
-// Adds the pack, and loads and reads all of its files through the C API, which
-// must agree with the list. A pack can have a file with the name of the pack itself, so
-// without RKPK_SOURCE_NO_LOOSE_FILES the pack is its own loose file.
-bool load_files(const std::string& bytes, const Listed& listed, rkpk_source_flags flags) {
+// The list of the C API has the paths of the reader, also below each folder.
+bool lists_same_files(const TestHost& host, const PackContents& contents) {
+    const auto paths_below = [&contents](std::string_view folder) {
+        std::vector<std::string> paths;
+        for (const ListedFile& file : contents.files) {
+            if (file.path.starts_with(folder)) {
+                paths.push_back("/" + file.path);
+            }
+        }
+        return paths;
+    };
+    const auto is_same = [&](std::string_view folder) {
+        const Listed listed = host.list(folder);
+        return listed.result == RKPK_OK && listed.paths == paths_below(folder);
+    };
+    return is_same("") && std::ranges::all_of(contents.files, [&](const ListedFile& file) {
+               const std::size_t end = file.path.rfind('/');
+               return end == std::string::npos || is_same(file.path.substr(0, end + 1));
+           });
+}
+
+// Adds the pack, and lists, loads and reads all of its files through the C API,
+// which must agree with the reader. A pack can have a file with the name of the
+// pack itself, so without RKPK_SOURCE_NO_LOOSE_FILES the pack is its own loose
+// file.
+bool load_files(const std::string& bytes, const PackContents& contents, rkpk_source_flags flags) {
     TestHost host;
     host.files.add(std::string(place), bytes);
     if (host.create() != RKPK_OK) {
@@ -180,11 +202,14 @@ bool load_files(const std::string& bytes, const Listed& listed, rkpk_source_flag
     desc.place_length = place.size();
     desc.flags = flags;
     rkpk_source source = 0;
-    if (rkpk_source_add(host.context, &desc, &source) != listed.result) {
+    if (rkpk_source_add(host.context, &desc, &source) != contents.result) {
+        return false;
+    }
+    if (!lists_same_files(host, contents)) {
         return false;
     }
     const bool compares = (flags & RKPK_SOURCE_NO_CHECKSUM) == 0;
-    const bool passed = std::ranges::all_of(listed.files, [&](const ListedFile& file) {
+    const bool passed = std::ranges::all_of(contents.files, [&](const ListedFile& file) {
         if (!read_file_parts(host, file)) {
             return false;
         }
@@ -200,9 +225,9 @@ bool load_files(const std::string& bytes, const Listed& listed, rkpk_source_flag
 }
 
 bool check_once(const std::string& bytes) {
-    const Listed listed = list_files(bytes);
-    return listed.passed && load_files(bytes, listed, RKPK_SOURCE_NO_LOOSE_FILES) &&
-           load_files(bytes, listed, RKPK_SOURCE_NO_LOOSE_FILES | RKPK_SOURCE_NO_CHECKSUM);
+    const PackContents contents = read_contents(bytes);
+    return contents.passed && load_files(bytes, contents, RKPK_SOURCE_NO_LOOSE_FILES) &&
+           load_files(bytes, contents, RKPK_SOURCE_NO_LOOSE_FILES | RKPK_SOURCE_NO_CHECKSUM);
 }
 
 } // namespace

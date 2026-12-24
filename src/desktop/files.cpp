@@ -1,4 +1,6 @@
+#include "desktop/folder_walk.hpp"
 #include "desktop/native_path.hpp"
+#include "desktop/system_result.hpp"
 #include "rakit_pack.h"
 #include "rakit_pack_desktop.h"
 
@@ -30,7 +32,8 @@
 
 namespace {
 
-using rakit::pack::desktop::FileError;
+using rakit::pack::desktop::last_error_result;
+using rakit::pack::desktop::name_error_result;
 using rakit::pack::desktop::NativePath;
 
 // The largest size of a file that the operating systems know. No file has
@@ -146,30 +149,14 @@ class ReadHandle {
 
 // The result for the error of a failed open.
 rkpk_result open_error(const NativePath& name) noexcept {
-    switch (GetLastError()) {
-    case ERROR_FILE_NOT_FOUND:
-    case ERROR_PATH_NOT_FOUND:
-    // Windows cannot have a file with this name, so it is not there.
-    case ERROR_INVALID_NAME:
-    case ERROR_BAD_PATHNAME:
-    case ERROR_FILENAME_EXCED_RANGE:
-    // The server or its shared folder is not there.
-    case ERROR_BAD_NETPATH:
-    case ERROR_BAD_NET_NAME:
-        return RKPK_ERROR_NOT_FOUND;
-    case ERROR_NOT_ENOUGH_MEMORY:
-    case ERROR_OUTOFMEMORY:
-        return RKPK_ERROR_OUT_OF_MEMORY;
-    case ERROR_ACCESS_DENIED: {
-        // An open of a folder gives this error too.
-        const DWORD attributes = GetFileAttributesW(name.get());
-        const bool is_folder =
-            attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
-        return is_folder ? RKPK_ERROR_NOT_FOUND : RKPK_ERROR_FILE_READ;
+    if (GetLastError() != ERROR_ACCESS_DENIED) {
+        return last_error_result();
     }
-    default:
-        return RKPK_ERROR_FILE_READ;
-    }
+    // An open of a folder gives this error too.
+    const DWORD attributes = GetFileAttributesW(name.get());
+    const bool is_folder =
+        attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    return is_folder ? RKPK_ERROR_NOT_FOUND : RKPK_ERROR_FILE_READ;
 }
 
 std::expected<NativeFile, rkpk_result> open_native(const NativePath& name) noexcept {
@@ -245,27 +232,13 @@ int from_handle(const void* handle) noexcept {
 
 // The result for the error of a failed open.
 rkpk_result open_error(const NativePath& name) noexcept {
-    switch (errno) {
-    case ENOENT:
-    // A file is in the place of a folder.
-    case ENOTDIR:
-    // The system cannot have a file with this name, so it is not there. EINVAL
-    // and EILSEQ come from file systems that refuse some characters.
-    case ENAMETOOLONG:
-    case EINVAL:
-    case EILSEQ:
-        return RKPK_ERROR_NOT_FOUND;
-    case ENOMEM:
-        return RKPK_ERROR_OUT_OF_MEMORY;
-    case EACCES: {
-        // An open of a folder with no read permission gives this error too.
-        struct stat status{};
-        const bool is_folder = stat(name.get(), &status) == 0 && S_ISDIR(status.st_mode);
-        return is_folder ? RKPK_ERROR_NOT_FOUND : RKPK_ERROR_FILE_READ;
+    if (errno != EACCES) {
+        return last_error_result();
     }
-    default:
-        return RKPK_ERROR_FILE_READ;
-    }
+    // An open of a folder with no read permission gives this error too.
+    struct stat status{};
+    const bool is_folder = stat(name.get(), &status) == 0 && S_ISDIR(status.st_mode);
+    return is_folder ? RKPK_ERROR_NOT_FOUND : RKPK_ERROR_FILE_READ;
 }
 
 // Opens a file for reads, or gives -1 and sets errno. A signal can stop an
@@ -326,8 +299,7 @@ void close_native(const void* handle) noexcept {
 std::expected<NativeFile, rkpk_result> open_place(std::string_view place) noexcept {
     const NativePath name(place);
     if (name.get() == nullptr) {
-        return std::unexpected(name.error() == FileError::out_of_memory ? RKPK_ERROR_OUT_OF_MEMORY
-                                                                        : RKPK_ERROR_FILE_READ);
+        return std::unexpected(name_error_result(name));
     }
     return open_native(name);
 }
@@ -398,6 +370,11 @@ void close_file(void* /*user_data*/, void* file) noexcept {
     close_native(file);
 }
 
+rkpk_result list_files(void* /*user_data*/, const char* place, std::size_t place_length,
+                       rkpk_list_callback callback, void* callback_data) noexcept {
+    return rakit::pack::desktop::walk_folder({place, place_length}, callback, callback_data);
+}
+
 } // namespace
 
 extern "C" rkpk_result rkpk_desktop_files_get_functions(rkpk_file_functions* out_functions) {
@@ -421,6 +398,7 @@ extern "C" rkpk_result rkpk_desktop_files_get_functions(rkpk_file_functions* out
         .open = &open_file,
         .read = &read_file,
         .close = &close_file,
+        .list = &list_files,
     };
     return RKPK_OK;
 }

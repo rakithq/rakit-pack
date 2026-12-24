@@ -128,6 +128,9 @@ TEST_CASE("context create rejects missing file functions") {
     host.functions = host.files.interface();
     host.functions.close = nullptr;
     CHECK(create_fails_with(host) == RKPK_ERROR_INVALID_ARGUMENT);
+    host.functions = host.files.interface();
+    host.functions.list = nullptr;
+    CHECK(create_fails_with(host) == RKPK_ERROR_INVALID_ARGUMENT);
 }
 
 TEST_CASE("context create rejects file functions with a wrong struct size") {

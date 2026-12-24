@@ -60,6 +60,15 @@ extern "C" {
  * - Many threads can read one open file at the same time. On Windows, the file
  *   then has more than one handle of the system, 32 at most, until its close.
  * - Another program can write, rename or delete a file while it is open.
+ * - A list gives files and links to files. It does not go into a link to a folder
+ *   below the listed one, also not into a junction on Windows. When the place of
+ *   the listed folder is a link itself, the list follows it, as an open does.
+ * - A list leaves out what an open would not find: a broken link, a device or a
+ *   pipe, and a file whose place is too long for the operating system. It also
+ *   leaves out a name that has no UTF-8 form, which Windows allows.
+ * - A list gives RKPK_ERROR_FILE_READ when the program cannot read the folder or
+ *   one of its subfolders, for example with no permission. It uses the C heap,
+ *   and gives all memory back before it returns.
  *
  * @param out_functions Gets the functions. Set its struct_size first. On
  * failure, the fields after struct_size are zero, as far as struct_size

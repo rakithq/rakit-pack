@@ -8,6 +8,7 @@
 #include "core/pack.hpp"
 #include "core/pack_list.hpp"
 #include "core/path.hpp"
+#include "core/path_list.hpp"
 #include "core/source_list.hpp"
 #include "core/xxh64.hpp"
 #include "rakit_pack.h"
@@ -29,13 +30,14 @@ namespace {
 // stack, so that a search makes no allocation.
 class FilePlace {
   public:
-    // `path` passed check_path(), and `folder` is the place of a source or a
-    // part of it, which has its own limit, so the text always fits.
+    // `path` passed check_path(), or check_folder_path() for a list, and `folder`
+    // is the place of a source or a part of it, which has its own limit, so the
+    // text always fits.
     FilePlace(std::string_view folder, std::string_view path) noexcept {
         append(folder);
         // On Linux, a "\" at the end is a part of the name. A folder with such
         // a name is so rare that all systems have the same rule.
-        if (!folder.empty() && !folder.ends_with('/') && !folder.ends_with('\\')) {
+        if (!folder.empty() && !path.empty() && !folder.ends_with('/') && !folder.ends_with('\\')) {
             append("/");
         }
         append(path);
@@ -54,8 +56,8 @@ class FilePlace {
 };
 
 // True when `source` is a pack and one of `later_sources` is a pack with the
-// same loose files. The search tried them for that pack already, so a second try
-// would only cost time.
+// same loose files. A search or a list looks at them for that pack, so a second
+// look would only cost time.
 bool shares_loose_files(const Source& source, std::span<const Source> later_sources) noexcept {
     return source.pack != nullptr &&
            std::ranges::any_of(later_sources, [&](const Source& later) noexcept {
@@ -80,6 +82,62 @@ std::expected<FoundFile, Error> find_in_pack(const Source& source, std::string_v
         .checksum = packed->checksum,
         .has_checksum = (source.flags & RKPK_SOURCE_NO_CHECKSUM) == 0,
     };
+}
+
+// Takes the files of one folder from the host.
+class HostListing {
+  public:
+    // The files get `folder` in front of their path.
+    HostListing(std::string_view folder, PathList& paths) noexcept
+        : folder_(folder), paths_(&paths) {}
+
+    // Adds the files of the folder at `place`. A folder that is not there has
+    // none.
+    [[nodiscard]] std::expected<void, Error> run(const rkpk_file_functions& functions,
+                                                 std::string_view place) noexcept {
+        const rkpk_result result = functions.list(functions.user_data, place.data(), place.size(),
+                                                  &HostListing::add, this);
+        // The library stopped the host, so the result of the host has no meaning.
+        if (!added_) {
+            return added_;
+        }
+        if (result != RKPK_OK && result != RKPK_ERROR_NOT_FOUND) {
+            return std::unexpected(host_error(result));
+        }
+        return {};
+    }
+
+  private:
+    static rkpk_list_action add(void* user_data, const char* path,
+                                std::size_t path_length) noexcept {
+        auto& self = *static_cast<HostListing*>(user_data);
+        if (!self.added_) {
+            return RKPK_LIST_STOP;
+        }
+        self.added_ = self.paths_->add(self.folder_, std::string_view(path, path_length));
+        return self.added_ ? RKPK_LIST_CONTINUE : RKPK_LIST_STOP;
+    }
+
+    std::string_view folder_;
+    PathList* paths_;
+    // The result of the last path.
+    std::expected<void, Error> added_;
+};
+
+// Adds the files of `pack` that are in `part`.
+std::expected<void, Error> add_pack_files(const PackList& pack, const SourcePart& part,
+                                          PathList& paths) noexcept {
+    for (std::uint32_t index = 0; index < pack.file_count(); ++index) {
+        const std::expected<std::string_view, Error> path =
+            remove_start_path(pack.file(index).path, part.folder);
+        if (!path) {
+            continue;
+        }
+        if (const std::expected<void, Error> added = paths.add(part.path, *path); !added) {
+            return added;
+        }
+    }
+    return {};
 }
 
 } // namespace
@@ -253,6 +311,50 @@ std::expected<std::size_t, Error> Context::read(rkpk_file file, std::uint64_t po
 
 std::expected<void, Error> Context::close(rkpk_file file) noexcept {
     return open_files_.close(file);
+}
+
+std::expected<void, Error> Context::list(std::string_view path, rkpk_list_callback callback,
+                                         void* user_data) const noexcept {
+    const std::expected<std::string_view, Error> checked = check_folder_path(path);
+    if (!checked) {
+        return std::unexpected(checked.error());
+    }
+    // All paths come first: an error then comes before the first call, and what
+    // the callback does with the files cannot change the running list.
+    PathList paths(allocator_);
+    const std::span<const Source> sources = sources_.span();
+    for (std::size_t index = 0; index < sources.size(); ++index) {
+        const Source& source = sources[index];
+        const std::expected<SourcePart, Error> part =
+            find_source_part(*checked, source.start_path());
+        if (!part) {
+            continue;
+        }
+        if (source.has_loose_files() && !shares_loose_files(source, sources.subspan(index + 1))) {
+            const FilePlace place(source.loose_folder(), part->folder);
+            if (const std::expected<void, Error> added =
+                    HostListing(part->path, paths).run(files_, place.view());
+                !added) {
+                return added;
+            }
+        }
+        if (source.pack == nullptr) {
+            continue;
+        }
+        if (const std::expected<void, Error> added =
+                add_pack_files(source.pack->list, *part, paths);
+            !added) {
+            return added;
+        }
+    }
+    paths.sort();
+    for (std::size_t index = 0; index < paths.size(); ++index) {
+        const std::string_view file = paths.path(index);
+        if (callback(user_data, file.data(), file.size()) != RKPK_LIST_CONTINUE) {
+            break;
+        }
+    }
+    return {};
 }
 
 } // namespace rakit::pack

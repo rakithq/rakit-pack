@@ -113,6 +113,7 @@ rakit_add_test(rakit_pack_capi_tests
     SOURCES
         capi/build_options_tests.cpp
         capi/context_tests.cpp
+        capi/list_tests.cpp
         capi/load_tests.cpp
         capi/open_file_tests.cpp
         capi/pack_tests.cpp
@@ -200,6 +201,7 @@ rakit_add_test(rakit_pack_desktop_tests
     SOURCES
         desktop/file_system_tests.cpp
         desktop/files_tests.cpp
+        desktop/folder_walk_tests.cpp
         desktop/watch_list_tests.cpp
     LIBRARIES
         rakit::pack_desktop

@@ -146,7 +146,8 @@ The owner is the C API module. The ABI check in CI and the C API tests check it.
 
 ### Host file functions
 
-- One struct with these callbacks: open a file and give its size, read at a position, close, and list the files below a folder. The open callback has separate results for "not found" and other errors.
+- One struct with these callbacks: open a file and give its size, read at a position, close, and list the files below a folder. The open callback has separate results for "not found" and other errors, and the list callback too, for "no such folder".
+- The list callback gives the files in the subfolders too, in any order and with no check of the path rules, and it does not go into links to folders. The library sorts the paths and leaves out the ones that break the rules.
 - The library opens a pack one time and keeps it open. More than one thread can read from the same open file at the same time, so a read has a position and there is no shared read position.
 - The library calls these functions only during a call of the host, on the thread of that call.
 

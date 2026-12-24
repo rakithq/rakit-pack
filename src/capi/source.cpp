@@ -11,7 +11,7 @@
 
 namespace {
 
-using rakit::pack::check_start_path;
+using rakit::pack::check_folder_path;
 using rakit::pack::Context;
 using rakit::pack::Error;
 using rakit::pack::SourceSettings;
@@ -39,7 +39,7 @@ std::expected<rkpk_source, Error> add_source(Context& context,
         return std::unexpected(Error::invalid_argument);
     }
     const std::expected<std::string_view, Error> start_path =
-        check_start_path(std::string_view(settings->start_path, settings->start_path_length));
+        check_folder_path(std::string_view(settings->start_path, settings->start_path_length));
     if (!start_path) {
         return std::unexpected(start_path.error());
     }

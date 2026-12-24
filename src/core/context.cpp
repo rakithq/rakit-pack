@@ -144,9 +144,10 @@ std::expected<void, Error> add_pack_files(const PackList& pack, const SourcePart
 
 std::expected<Context*, Error> Context::create(const HostAllocator& allocator,
                                                const rkpk_file_functions& files,
+                                               const rkpk_lookup& lookup,
                                                std::uint32_t max_open_files) noexcept {
     const std::expected<Context*, Error> context =
-        allocator.create<Context>(RKPK_MEMORY_TAG_CONTEXT, allocator, files);
+        allocator.create<Context>(RKPK_MEMORY_TAG_CONTEXT, allocator, files, lookup);
     if (!context) {
         return context;
     }
@@ -223,7 +224,8 @@ std::expected<FoundFile, Error> Context::search(std::string_view path) const noe
         if (!rest) {
             continue;
         }
-        std::expected<FoundFile, Error> file = search_source(source, sources.subspan(index), *rest);
+        std::expected<FoundFile, Error> file =
+            search_source(source, sources.subspan(index), *rest, path);
         // Any other error stops the search: the game must see that the file of
         // the later source has a problem, not get an older file.
         if (file || file.error() != Error::not_found) {
@@ -235,9 +237,17 @@ std::expected<FoundFile, Error> Context::search(std::string_view path) const noe
 
 std::expected<FoundFile, Error> Context::search_source(const Source& source,
                                                        std::span<const Source> later_sources,
-                                                       std::string_view path) const noexcept {
+                                                       std::string_view path,
+                                                       std::string_view given_path) const noexcept {
     if (source.has_loose_files() && !shares_loose_files(source, later_sources)) {
         const FilePlace place(source.loose_folder(), path);
+        // Before the open: a watch then sees a change that another program makes
+        // between the two.
+        if (lookup_.callback != nullptr) {
+            const std::string_view text = place.view();
+            lookup_.callback(lookup_.user_data, given_path.data(), given_path.size(), text.data(),
+                             text.size());
+        }
         std::expected<HostFile, Error> file = HostFile::open(files_, place.view());
         if (file) {
             const std::uint64_t size = file->size();

@@ -115,6 +115,7 @@ rakit_add_test(rakit_pack_capi_tests
         capi/context_tests.cpp
         capi/list_tests.cpp
         capi/load_tests.cpp
+        capi/lookup_tests.cpp
         capi/open_file_tests.cpp
         capi/pack_tests.cpp
         capi/search_tests.cpp

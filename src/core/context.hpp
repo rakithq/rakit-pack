@@ -33,14 +33,16 @@ class Context {
     // `max_open_files`, which is not 0.
     [[nodiscard]] static std::expected<Context*, Error>
     create(const HostAllocator& allocator, const rkpk_file_functions& files,
-           std::uint32_t max_open_files) noexcept;
+           const rkpk_lookup& lookup, std::uint32_t max_open_files) noexcept;
     // Gives Error::busy and changes nothing while a file is open.
     [[nodiscard]] static std::expected<void, Error> destroy(Context* context) noexcept;
 
     // A context that cannot open files, because its table has no slots. A host
     // gets its context from create().
-    Context(const HostAllocator& allocator, const rkpk_file_functions& files) noexcept
-        : allocator_(allocator), files_(files), sources_(allocator), open_files_(allocator) {}
+    Context(const HostAllocator& allocator, const rkpk_file_functions& files,
+            const rkpk_lookup& lookup) noexcept
+        : allocator_(allocator), files_(files), lookup_(lookup), sources_(allocator),
+          open_files_(allocator) {}
 
     [[nodiscard]] SourceList& sources() noexcept { return sources_; }
     // Removes a source, and closes its pack. Gives Error::busy and changes
@@ -76,13 +78,16 @@ class Context {
     [[nodiscard]] std::expected<FoundFile, Error> search(std::string_view path) const noexcept;
     // Finds the file at `path`, which passed check_path() and has no start path,
     // in one source. Gives Error::not_found when the file is not there.
-    // `later_sources` are the sources that the search tried before `source`.
+    // `later_sources` are the sources that the search tried before `source`, and
+    // `given_path` is the path from the host, for the lookup callback.
     [[nodiscard]] std::expected<FoundFile, Error>
     search_source(const Source& source, std::span<const Source> later_sources,
-                  std::string_view path) const noexcept;
+                  std::string_view path, std::string_view given_path) const noexcept;
 
     HostAllocator allocator_;
     rkpk_file_functions files_;
+    // Its callback can be null.
+    rkpk_lookup lookup_;
     // After the file functions, which close its packs.
     SourceList sources_;
     OpenFileTable open_files_;

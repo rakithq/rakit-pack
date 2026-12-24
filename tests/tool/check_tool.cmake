@@ -37,6 +37,29 @@ if(different)
     message(FATAL_ERROR "the pack is not the stored pack")
 endif()
 
+run_tool(0 list "${pack}")
+if(NOT output MATCHES "\n 14  menü.txt\n.*: 9 files, 429 bytes \\(the pack has 1284 bytes\\)\n$")
+    message(FATAL_ERROR "wrong list: '${output}'")
+endif()
+check_text("the error output" "${problems}" "")
+run_tool(0 check "${pack}")
+check_text("the output" "${output}" "${pack}: 9 files, no damage\n")
+
+run_tool(0 extract "${pack}" "${WORK}/out/ü")
+check_text("the output" "${output}" "${WORK}/out/ü: 9 files, 429 bytes\n")
+run_tool(0 make "${WORK}/out/ü" "${WORK}/again.rkpk")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${pack}" "${WORK}/again.rkpk"
+    RESULT_VARIABLE different)
+if(different)
+    message(FATAL_ERROR "the pack of the extracted files is another pack")
+endif()
+run_tool(1 extract "${pack}" "${WORK}/out/ü")
+check_text("the output" "${output}" "")
+check_text("the error output" "${problems}" "rakit-pack: ${WORK}/out/ü: the folder is not empty\nrakit-pack: no file was extracted\n")
+run_tool(1 check "${WORK}/none.rkpk")
+check_text("the output" "${output}" "")
+check_text("the error output" "${problems}" "rakit-pack: ${WORK}/none.rkpk: there is no such file\n")
+
 run_tool(1 make "${WORK}/none" "${pack}")
 check_text("the output" "${output}" "")
 if(NOT problems MATCHES "/none: cannot read the folder: .*rakit-pack: no pack was made\n$")
@@ -45,6 +68,10 @@ endif()
 
 run_tool(2 make "${WORK}/menü 日本")
 check_text("the output" "${output}" "")
-check_text("the error output" "${problems}" "usage: rakit-pack make <folder> <pack>\n")
+check_text("the error output" "${problems}" "usage: rakit-pack make <folder> <pack>
+       rakit-pack list <pack>
+       rakit-pack extract <pack> <folder>
+       rakit-pack check <pack>
+")
 
 file(REMOVE_RECURSE "${WORK}")

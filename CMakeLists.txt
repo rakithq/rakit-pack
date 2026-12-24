@@ -20,7 +20,19 @@ include(RakitBuild)
 option(RAKIT_PACK_BUILD_TESTS "Build the tests of Rakit Pack" ${PROJECT_IS_TOP_LEVEL})
 option(RAKIT_PACK_BUILD_TOOL "Build the tool rakit-pack, which makes packs" ${PROJECT_IS_TOP_LEVEL})
 option(RAKIT_PACK_BUILD_SAMPLES "Build the sample programs" ${PROJECT_IS_TOP_LEVEL})
+option(RAKIT_PACK_BUILD_FUZZER "Build the libFuzzer program of the pack reader (Clang or MSVC)" OFF)
 option(RAKIT_PACK_BUILD_BENCHMARKS "Build the benchmarks of the C API (for development only)" OFF)
+
+if(RAKIT_PACK_BUILD_FUZZER)
+    # Coverage marks in all code, so that libFuzzer sees which paths a pack
+    # takes. The program itself links the libFuzzer main (tests/CMakeLists.txt).
+    if(MSVC)
+        add_compile_options(/fsanitize-coverage=edge /fsanitize-coverage=inline-8bit-counters
+            /fsanitize-coverage=trace-cmp /fsanitize-coverage=trace-div)
+    else()
+        add_compile_options(-fsanitize=fuzzer-no-link)
+    endif()
+endif()
 
 # The core: all behavior, in C++. Internal; tests at module seams use it.
 add_library(rakit_pack_core OBJECT

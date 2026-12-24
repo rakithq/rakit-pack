@@ -91,6 +91,10 @@ std::filesystem::path to_path(std::string_view text) {
     return {std::u8string(text.begin(), text.end())};
 }
 
+std::string file_count_text(std::size_t count) {
+    return std::to_string(count) + (count == 1 ? " file" : " files");
+}
+
 std::string ascii_lowercase(std::string_view text) {
     std::string result(text);
     for (char& character : result) {

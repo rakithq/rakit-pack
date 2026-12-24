@@ -69,8 +69,26 @@ build/debug/samples/show_file data.rkpk text/hello.txt
 `make` takes all files below the folder. It shows what it ignores, for example
 names that start with a dot. When a name does not work on all systems, it shows
 all such names and makes no pack. An old pack stays until the new one is complete
-and checked. The exit code is 0 for success, 1 for a problem with the files or
-the pack, and 2 for a wrong command line.
+and checked.
+
+Three more commands examine a pack:
+
+```console
+$ rakit-pack list data.rkpk
+55  level/first.txt
+62  text/hello.txt
+data.rkpk: 2 files, 117 bytes (the pack has 317 bytes)
+$ rakit-pack check data.rkpk
+data.rkpk: 2 files, no damage
+$ rakit-pack extract data.rkpk out
+out: 2 files, 117 bytes
+```
+
+`check` reads all bytes of the pack and names each damaged file. `extract` needs
+a folder that is empty or not there. `make` of the extracted files gives the same
+pack, byte for byte. The exit code of each command is 0 for success, 1 for a
+problem with the files or the pack, and 2 for a wrong command line. Problems go
+to the error output.
 
 The game adds a pack in the same way as a folder, and the loads do not change:
 
@@ -147,6 +165,22 @@ To run some test cases only, give a part of the name:
 ```sh
 build/debug/tests/rakit_pack_capi_tests version
 ```
+
+### Fuzz test
+
+The tests give some thousand broken packs to the library. With Clang or MSVC, a
+libFuzzer program does the same for as long as you want. CI runs it for 30
+seconds:
+
+```sh
+CC=clang CXX=clang++ cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+  "-DRAKIT_SANITIZE=address;undefined" -DRAKIT_PACK_BUILD_FUZZER=ON
+cmake --build build/fuzz --target rakit_pack_fuzzer
+mkdir build/fuzz/corpus && cp tests/packs/*.rkpk build/fuzz/corpus
+build/fuzz/tests/rakit_pack_fuzzer -max_total_time=600 -max_len=16384 build/fuzz/corpus
+```
+
+MSVC has only the address sanitizer: use `-DRAKIT_SANITIZE=address`.
 
 ### Build options
 

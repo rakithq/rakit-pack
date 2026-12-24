@@ -106,6 +106,20 @@ TEST_CASE("pack reader gives another error for an unknown format version") {
     CHECK(refusal(pack.bytes.substr(0, 8)) == Error::unsupported_pack);
 }
 
+// The header of a newer format can be shorter or longer, and can have any
+// fields and no checksum. Only the mark and the version keep their places.
+TEST_CASE("pack reader knows a newer format also when its header has another layout") {
+    for (const char version : {'\x02', '\x7F', '\xFF'}) {
+        const std::string start = std::string("RKPK") + version + std::string(3, '\0');
+        for (const std::size_t rest : {0U, 1U, 24U, 55U, 56U, 57U, 120U, 5000U}) {
+            CHECK(refusal(start + std::string(rest, '\0')) == Error::unsupported_pack);
+            CHECK(refusal(start + std::string(rest, '\xFF')) == Error::unsupported_pack);
+        }
+    }
+    // Each byte of the version counts.
+    CHECK(refusal(std::string("RKPK\x01\0\0\x01", 8)) == Error::unsupported_pack);
+}
+
 TEST_CASE("pack reader refuses a wrong checksum of the header and of the file list") {
     // The checksum of the list is a field of the header, so a change of it
     // breaks the header too.
@@ -233,6 +247,51 @@ TEST_CASE("pack reader refuses a path that breaks the path rules") {
     // The library takes a "/" at the start of a path of the game, but a path
     // in the list has none.
     CHECK(refusal_with<unsigned char>(paths, '/') == Error::invalid_pack);
+    CHECK(refusal_with<unsigned char>(paths + 1, ':') == Error::invalid_pack);
+}
+
+// The tool makes files with the paths of a pack, so ".." must not get through.
+TEST_CASE("pack reader refuses a path with a part that names another folder") {
+    const std::size_t paths = stored_pack().entry(9);
+    for (const char* path : {"../ab", "./abc", "B/../", "B/..a/..", "B/."}) {
+        EditablePack pack = stored_pack();
+        // The path of the first file has another length, so all paths move.
+        const std::string text(path);
+        pack.bytes.replace(paths, 5, text);
+        pack.set(pack.entry(0) + 36, static_cast<std::uint16_t>(text.size()));
+        for (std::size_t index = 1; index < version_1_files.size(); ++index) {
+            const std::size_t position = pack.entry(index) + 32;
+            pack.set(position, static_cast<std::uint32_t>(pack.get<std::uint32_t>(position) +
+                                                          text.size() - 5));
+        }
+        pack.set<std::uint64_t>(16, pack.bytes.size() - pack.list());
+        pack.seal();
+        CHECK(refusal(pack.bytes) == Error::invalid_pack);
+    }
+}
+
+TEST_CASE("pack reader takes a path of 1024 bytes, and refuses an empty and a longer one") {
+    const auto with_last_path = [](std::size_t length) {
+        EditablePack pack = stored_pack();
+        // "text/lines.txt" has 14 bytes.
+        pack.bytes.append(length - 14, 'a');
+        pack.set(pack.entry(8) + 36, static_cast<std::uint16_t>(length));
+        pack.set<std::uint64_t>(16, pack.bytes.size() - pack.list());
+        pack.seal();
+        return pack.bytes;
+    };
+    Reader reader;
+    CHECK(reader.read(with_last_path(1024)).has_value());
+    CHECK(refusal(with_last_path(1025)) == Error::invalid_pack);
+    CHECK(refusal(with_last_path(65'535)) == Error::invalid_pack);
+
+    // The second path takes the bytes of the first one, which is then empty.
+    EditablePack empty = stored_pack();
+    empty.set<std::uint16_t>(empty.entry(0) + 36, 0);
+    empty.set<std::uint32_t>(empty.entry(1) + 32, 0);
+    empty.set<std::uint16_t>(empty.entry(1) + 36, 12);
+    empty.seal();
+    CHECK(refusal(empty.bytes) == Error::invalid_pack);
 }
 
 TEST_CASE("pack reader refuses paths that are not in their order") {

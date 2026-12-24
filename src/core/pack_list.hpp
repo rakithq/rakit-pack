@@ -4,6 +4,7 @@
 #include "core/host_allocator.hpp"
 #include "core/host_file.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <span>
@@ -39,6 +40,8 @@ class PackList {
     PackList& operator=(PackList&&) = delete;
 
     [[nodiscard]] std::uint32_t file_count() const noexcept { return file_count_; }
+    // The size of the file list in the pack, where it is the last part.
+    [[nodiscard]] std::size_t size() const noexcept { return bytes_.size(); }
     // The file at `index`, in the order of the paths.
     [[nodiscard]] PackedFile file(std::uint32_t index) const noexcept;
 

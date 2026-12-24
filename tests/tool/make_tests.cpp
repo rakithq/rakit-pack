@@ -9,14 +9,11 @@
 #include "stored_packs.hpp"
 #include "temporary_folder.hpp"
 #include "tool.hpp"
+#include "tool_support.hpp"
 
-#include <algorithm>
 #include <expected>
 #include <filesystem>
-#include <fstream>
-#include <ios>
 #include <string>
-#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -33,44 +30,14 @@ using rakit::pack::HostFile;
 using rakit::pack::tool::check_pack;
 using rakit::pack::tool::run_tool;
 using rakit::pack::tool::ToolResult;
-using rakit::test::read_file;
+using rakit::test::names_in;
+using rakit::test::native;
+using rakit::test::read;
 using rakit::test::read_packs_file;
 using rakit::test::TemporaryFolder;
+using rakit::test::write;
 
 namespace {
-
-std::filesystem::path native(std::string_view path) {
-    return {std::u8string(path.begin(), path.end())};
-}
-
-// Writes a file of `folder`, and makes the folders above it.
-void write(const TemporaryFolder& folder, std::string_view path, std::string_view text) {
-    const std::filesystem::path file = native(folder.path()) / native(path);
-    std::error_code ignored;
-    std::filesystem::create_directories(file.parent_path(), ignored);
-    std::ofstream(file, std::ios::binary) << text;
-}
-
-std::string read(const std::string& path) {
-    return read_file(native(path));
-}
-
-// The names of all files and folders in `folder`, in byte order, with a space
-// between them.
-std::string names_in(const std::string& folder) {
-    std::vector<std::string> names;
-    std::error_code error;
-    for (const auto& entry : std::filesystem::directory_iterator(native(folder), error)) {
-        const std::u8string name = entry.path().filename().u8string();
-        names.emplace_back(name.begin(), name.end());
-    }
-    std::ranges::sort(names);
-    std::string text;
-    for (const std::string& name : names) {
-        text += text.empty() ? name : " " + name;
-    }
-    return text;
-}
 
 ToolResult make(const std::string& folder, const std::string& pack) {
     const std::vector<std::string> arguments{"make", folder, pack};
@@ -451,16 +418,4 @@ TEST_CASE("the check of a new pack does not take the loose files next to it") {
 
     CHECK(check_pack(native(folder.path() + "/base.rkpk"), files) ==
           std::unexpected(Error::checksum));
-}
-
-TEST_CASE("a wrong command line gives the exit code 2 and the usage") {
-    const std::vector<std::vector<std::string>> command_lines{
-        {}, {"make"}, {"make", "folder"}, {"make", "folder", "pack", "more"}, {"pack", "a", "b"},
-    };
-    for (const std::vector<std::string>& arguments : command_lines) {
-        const ToolResult result = run_tool(arguments);
-        CHECK(result.exit_code == 2);
-        CHECK(result.output.empty());
-        CHECK(result.problems == "usage: rakit-pack make <folder> <pack>\n");
-    }
 }

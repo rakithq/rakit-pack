@@ -112,6 +112,44 @@ jobs:
         if: matrix.clang-tidy
         run: sh scripts/run-clang-tidy.sh build/${{ matrix.preset }}
 
+  # The libFuzzer program of the pack reader, for a short time, with the address
+  # and undefined behavior sanitizers. It starts from the stored packs. A crash
+  # prints its input as base64, so that a test can take it.
+  fuzz:
+    name: Fuzz (pack reader, libFuzzer)
+    runs-on: ubuntu-24.04
+    env:
+      CC: clang-19
+      CXX: clang++-19
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Ninja, Clang and the libFuzzer runtime
+        timeout-minutes: 10
+        run: sh scripts/install-packages.sh ninja-build clang-19 libclang-rt-19-dev
+
+      - name: Use the compiler cache
+        uses: ./.github/actions/compiler-cache
+        with:
+          key: fuzz-ubuntu-24.04-clang-19
+
+      - name: Build the fuzzer
+        run: |
+          cmake -S . -B build/fuzz -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            "-DRAKIT_SANITIZE=address;undefined" -DRAKIT_PACK_BUILD_FUZZER=ON
+          cmake --build build/fuzz --target rakit_pack_fuzzer
+
+      - name: Fuzz for 30 seconds
+        run: |
+          mkdir -p build/fuzz/corpus build/fuzz/found
+          cp tests/packs/*.rkpk build/fuzz/corpus/
+          build/fuzz/tests/rakit_pack_fuzzer -max_total_time=30 -max_len=16384 \
+            -timeout=10 -rss_limit_mb=4096 -artifact_prefix=build/fuzz/found/ \
+            build/fuzz/corpus || {
+            for file in build/fuzz/found/*; do echo "$file"; base64 -w 0 "$file"; echo; done
+            exit 1
+          }
+
   format:
     name: Format (clang-format)
     runs-on: ubuntu-24.04

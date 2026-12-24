@@ -59,7 +59,8 @@ std::expected<Context*, Error> create_context(const rkpk_context_desc* desc) noe
     if (!files) {
         return std::unexpected(files.error());
     }
-    if (files->open == nullptr || files->read == nullptr || files->close == nullptr) {
+    if (files->open == nullptr || files->read == nullptr || files->close == nullptr ||
+        files->list == nullptr) {
         return std::unexpected(Error::invalid_argument);
     }
     const std::uint32_t max_open_files =

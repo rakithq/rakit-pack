@@ -17,6 +17,8 @@ add_library(rakit_pack_tool_parts STATIC
     text.cpp
     tool.cpp
     "${PROJECT_SOURCE_DIR}/src/desktop/files.cpp"
+    "${PROJECT_SOURCE_DIR}/src/desktop/folder_walk.cpp"
+    "${PROJECT_SOURCE_DIR}/src/desktop/system_result.cpp"
     $<TARGET_OBJECTS:rakit_pack_core>
     $<TARGET_OBJECTS:rakit_pack_desktop_family>)
 target_include_directories(rakit_pack_tool_parts

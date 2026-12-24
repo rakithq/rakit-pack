@@ -12,6 +12,13 @@
 
 namespace rakit::pack {
 
+// The error for a result of the host that is not RKPK_OK or
+// RKPK_ERROR_NOT_FOUND. The header lets the host give any value, so an unknown
+// one must not go to the caller.
+inline Error host_error(rkpk_result result) noexcept {
+    return result == RKPK_ERROR_OUT_OF_MEMORY ? Error::out_of_memory : Error::file_read;
+}
+
 // A file that the host opened. It closes at the end of a scope.
 class HostFile {
   public:
@@ -29,7 +36,7 @@ class HostFile {
             return std::unexpected(Error::not_found);
         }
         if (result != RKPK_OK) {
-            return std::unexpected(to_error(result));
+            return std::unexpected(host_error(result));
         }
         return HostFile(functions, file, size);
     }
@@ -64,7 +71,7 @@ class HostFile {
         const rkpk_result result = functions_->read(functions_->user_data, file_, position,
                                                     buffer.data(), buffer.size(), &read_size);
         if (result != RKPK_OK) {
-            return std::unexpected(to_error(result));
+            return std::unexpected(host_error(result));
         }
         // The host must not count more bytes than the buffer has. With such a
         // number, the game would read memory after its buffer.
@@ -91,12 +98,6 @@ class HostFile {
   private:
     HostFile(const rkpk_file_functions& functions, void* file, std::uint64_t size) noexcept
         : functions_(&functions), file_(file), size_(size) {}
-
-    // The error for a result of the host that is not RKPK_OK. The header lets
-    // the host give any value, so an unknown one must not go to the caller.
-    static Error to_error(rkpk_result result) noexcept {
-        return result == RKPK_ERROR_OUT_OF_MEMORY ? Error::out_of_memory : Error::file_read;
-    }
 
     // Null when there is no file.
     const rkpk_file_functions* functions_ = nullptr;

@@ -39,7 +39,8 @@ Options:
 Option E.
 
 1. Many threads can call `rkpk_file_load`, `rkpk_file_release`, `rkpk_file_open`,
-   `rkpk_file_get_size`, `rkpk_file_read` and `rkpk_file_close` at the same time.
+   `rkpk_file_get_size`, `rkpk_file_read`, `rkpk_file_close` and `rkpk_file_list`
+   at the same time.
    `rkpk_source_add`, `rkpk_source_remove` and `rkpk_context_destroy` run alone:
    no other thread uses the context during the call.
 2. With option A, one large load stops the music, because the lock of the game is

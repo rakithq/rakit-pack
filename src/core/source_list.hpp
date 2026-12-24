@@ -34,7 +34,7 @@ struct Source {
     // folder, or the folder that contains a pack. It is empty for the working
     // folder.
     [[nodiscard]] std::string_view loose_folder() const noexcept;
-    // As check_start_path() gives it.
+    // As check_folder_path() gives it.
     [[nodiscard]] std::string_view start_path() const noexcept {
         return {text + place_length, start_path_length};
     }

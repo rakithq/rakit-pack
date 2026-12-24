@@ -173,7 +173,12 @@ enum {
      * @brief The bytes of a loaded file. The host gives them back with
      * rkpk_file_release. An open file has no memory of its own.
      */
-    RKPK_MEMORY_TAG_FILE = 2
+    RKPK_MEMORY_TAG_FILE = 2,
+    /**
+     * @brief The paths that a running rkpk_file_list collects. The library
+     * gives them back before the function returns.
+     */
+    RKPK_MEMORY_TAG_LIST = 3
 };
 
 /**
@@ -203,6 +208,33 @@ typedef struct rkpk_allocator {
 } rkpk_allocator;
 
 /* ------------------------------------------------------------------------
+ * Lists
+ * ------------------------------------------------------------------------ */
+
+/** @brief What a list does after a call of its callback. */
+typedef uint32_t rkpk_list_action;
+enum {
+    /** @brief The list goes on with the next file. */
+    RKPK_LIST_CONTINUE = 0,
+    /** @brief The list stops. Each other value counts as this one. */
+    RKPK_LIST_STOP = 1
+};
+
+/**
+ * @brief Gets one file of a list. The game gives such a function to
+ * rkpk_file_list, and the library gives one to the `list` function of the host.
+ *
+ * @param user_data The value that came with the callback.
+ * @param path The path of the file (UTF-8, `path_length` bytes, with no
+ * terminating zero). It is valid only during the call.
+ * @param path_length The length of `path` in bytes.
+ * @return RKPK_LIST_CONTINUE for the next file, or RKPK_LIST_STOP for no more
+ * calls.
+ */
+typedef rkpk_list_action (*rkpk_list_callback)(void* user_data, const char* path,
+                                               size_t path_length);
+
+/* ------------------------------------------------------------------------
  * Host file functions
  * ------------------------------------------------------------------------ */
 
@@ -220,7 +252,7 @@ typedef struct rkpk_allocator {
  *
  * The library calls these functions only during a call of the host, on the
  * thread of that call. They must not call functions of the same context. When
- * more than one thread uses a context, all three functions must work from many
+ * more than one thread uses a context, all four functions must work from many
  * threads at the same time, also for the same open file.
  */
 typedef struct rkpk_file_functions {
@@ -262,6 +294,40 @@ typedef struct rkpk_file_functions {
                         size_t* out_size);
     /** @brief Closes a file from `open`. */
     void (*close)(void* user_data, void* file);
+    /**
+     * @brief Lists all files below the folder at `place` (UTF-8, `place_length`
+     * bytes, with no terminating zero), also the ones in its subfolders. The
+     * place can be empty: a pack with no folder in its place is in the working
+     * folder.
+     *
+     * The host calls `callback(callback_data, path, path_length)` one time for
+     * each file. The path starts at the folder, has `/` between its parts and
+     * none at its start, for example `sound/step.wav`. `open` must find the file
+     * at the place of the folder with this path after it, as the text above says.
+     *
+     * The host goes into the subfolders, because only the host knows which of
+     * them are links. It must not go into a link to a folder: such a link can
+     * lead back to a folder above it. The order of the files does not matter, and
+     * the host does not have to check the path rules: the library sorts the
+     * paths, and leaves out the ones that break the rules. The host can leave out
+     * a path of more than RKPK_MAX_PATH_LENGTH bytes.
+     *
+     * When the callback gives a value that is not RKPK_LIST_CONTINUE, the host
+     * stops and returns. The library then knows the reason, and the value that
+     * the host returns does not matter.
+     *
+     * Returns RKPK_OK, also for a folder with no files, or:
+     * - RKPK_ERROR_NOT_FOUND when there is no folder at the place, also when a
+     *   file is there. The library goes on with the next source.
+     * - RKPK_ERROR_OUT_OF_MEMORY when the host has no memory.
+     * - RKPK_ERROR_FILE_READ when the host cannot read the folder or one of its
+     *   subfolders. Each other value counts as this one.
+     *
+     * A file or a subfolder that another program deletes during the call is not
+     * an error.
+     */
+    rkpk_result (*list)(void* user_data, const char* place, size_t place_length,
+                        rkpk_list_callback callback, void* callback_data);
 } rkpk_file_functions;
 
 /* ------------------------------------------------------------------------
@@ -276,7 +342,8 @@ typedef struct rkpk_file_functions {
  * threads and has no locks:
  *
  * - From many threads at the same time: rkpk_file_load, rkpk_file_release,
- *   rkpk_file_open, rkpk_file_get_size, rkpk_file_read and rkpk_file_close.
+ *   rkpk_file_open, rkpk_file_get_size, rkpk_file_read, rkpk_file_close and
+ *   rkpk_file_list.
  * - Alone: rkpk_source_add, rkpk_source_remove and rkpk_context_destroy. No
  *   other thread uses the context during such a call. The host makes sure of
  *   that: the library does not find a mistake here.
@@ -610,6 +677,55 @@ RKPK_API rkpk_result rkpk_file_read(rkpk_context* context, rkpk_file file, uint6
  * RKPK_ERROR_INVALID_HANDLE.
  */
 RKPK_API rkpk_result rkpk_file_close(rkpk_context* context, rkpk_file file);
+
+/**
+ * @brief Lists all files below a path, from all sources, for example to find the
+ * missions of a game.
+ *
+ * The function calls `callback` one time for each path, also when more than one
+ * source has a file there. The paths are in the order of their bytes, so
+ * `/a-b.txt` comes before `/a.txt`, and `/a.txt` before `/a/b.txt`. Each path
+ * starts with `/` and has the start path of its source, so the game can give it
+ * to rkpk_file_load, which finds the file of the last source that has it.
+ *
+ * The list has the files in the subfolders too, but not the folders. A path that
+ * names a file has no files below it.
+ *
+ * The loose files in the folder of a pack are in the list, but not with
+ * RKPK_SOURCE_NO_LOOSE_FILES. With `/`, the list thus also has the other files of
+ * that folder, for example the program and the pack itself, and the library
+ * reads all of its subfolders. A game puts its files into a subfolder, and lists
+ * only that one.
+ *
+ * The list leaves out a file whose name breaks the path rules of rkpk_file_load,
+ * for example a name with a `:` on Linux, and a file whose path with the start
+ * path is longer than RKPK_MAX_PATH_LENGTH. It does not go into a link to a
+ * folder, but rkpk_file_load follows such a link. In a folder, the file functions
+ * decide about uppercase and lowercase letters: Windows finds a folder with other
+ * letters too, and the paths then have the letters of `path`.
+ *
+ * The library collects all paths before the first call of the callback, in memory
+ * with RKPK_MEMORY_TAG_LIST. So an error comes with no call, and a file that the
+ * callback makes or deletes does not change the running list. The callback can
+ * load, open and read files, and start another list. It must not call
+ * rkpk_source_add, rkpk_source_remove or rkpk_context_destroy for the same
+ * context.
+ *
+ * @param context The context.
+ * @param path The path of a folder (UTF-8, `path_length` bytes, with no
+ * terminating zero). It can have a `/` at its end. An empty path, also null with
+ * the length 0, and `/` mean all files.
+ * @param path_length The length of `path` in bytes.
+ * @param callback Gets each path. It gives RKPK_LIST_CONTINUE, or RKPK_LIST_STOP
+ * for no more calls.
+ * @param user_data A value for the callback.
+ * @return RKPK_OK, also when the callback stops the list, when no source has the
+ * folder and when there are no files. RKPK_ERROR_INVALID_ARGUMENT,
+ * RKPK_ERROR_INVALID_PATH or RKPK_ERROR_OUT_OF_MEMORY. RKPK_ERROR_FILE_READ when
+ * the file functions cannot read the folder in one of the sources.
+ */
+RKPK_API rkpk_result rkpk_file_list(rkpk_context* context, const char* path, size_t path_length,
+                                    rkpk_list_callback callback, void* user_data);
 
 #ifdef __cplusplus
 }

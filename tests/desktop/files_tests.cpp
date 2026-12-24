@@ -1,4 +1,5 @@
 // Tests of the desktop file functions, with real files in a new folder.
+#include "desktop_files.hpp"
 #include "made_pack.hpp"
 #include "rakit_pack.h"
 #include "rakit_pack_desktop.h"
@@ -28,18 +29,13 @@
 #include <unistd.h>
 #endif
 
+using rakit::test::desktop_functions;
 using rakit::test::make_pack;
+using rakit::test::open_file_level;
 using rakit::test::TemporaryFolder;
 using rakit::test::TestHost;
 
 namespace {
-
-rkpk_file_functions desktop_functions() {
-    rkpk_file_functions functions{};
-    functions.struct_size = sizeof(functions);
-    CHECK(rkpk_desktop_files_get_functions(&functions) == RKPK_OK);
-    return functions;
-}
 
 // A context that reads `folder` through the desktop file functions.
 class DesktopHost {
@@ -123,21 +119,6 @@ class DesktopFile {
     // After the values that the open sets.
     rkpk_result result_;
 };
-
-// A number that grows with each file that this program has open.
-std::size_t open_file_level() {
-#ifdef _WIN32
-    DWORD count = 0;
-    CHECK(GetProcessHandleCount(GetCurrentProcess(), &count) != 0);
-    return count;
-#else
-    // The system gives the lowest number that is free.
-    const int lowest = dup(STDERR_FILENO);
-    CHECK(lowest >= 0);
-    close(lowest);
-    return static_cast<std::size_t>(lowest);
-#endif
-}
 
 } // namespace
 

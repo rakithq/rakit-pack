@@ -31,7 +31,7 @@ template <class T> class Array {
         if (size_ == capacity_) {
             // `item` can be in this array, and the growth releases its memory.
             const T copy = item;
-            if (const std::expected<void, Error> grown = grow(); !grown) {
+            if (const std::expected<void, Error> grown = grow(size_ + 1); !grown) {
                 return grown;
             }
             items_[size_] = copy;
@@ -39,6 +39,19 @@ template <class T> class Array {
             items_[size_] = item;
         }
         ++size_;
+        return {};
+    }
+
+    // Adds a copy of `items`, which are not in this array, at the end. On
+    // failure, the array does not change.
+    [[nodiscard]] std::expected<void, Error> append(std::span<const T> items) noexcept {
+        if (items.size() > capacity_ - size_) {
+            if (const std::expected<void, Error> grown = grow(size_ + items.size()); !grown) {
+                return grown;
+            }
+        }
+        std::ranges::copy(items, items_ + size_);
+        size_ += items.size();
         return {};
     }
 
@@ -50,13 +63,17 @@ template <class T> class Array {
     }
 
     [[nodiscard]] std::span<const T> span() const noexcept { return {items_, size_}; }
+    [[nodiscard]] std::span<T> span() noexcept { return {items_, size_}; }
+
+    // Keeps only the first `size` items. There are at least that many.
+    void shrink(std::size_t size) noexcept { size_ = size; }
 
   private:
-    // Doubles the capacity, so that a series of calls allocates only a few
-    // times.
-    [[nodiscard]] std::expected<void, Error> grow() noexcept {
+    // Makes room for `needed` items. It at least doubles the capacity, so that a
+    // series of calls allocates only a few times.
+    [[nodiscard]] std::expected<void, Error> grow(std::size_t needed) noexcept {
         constexpr std::size_t minimum_capacity = 8;
-        const std::size_t capacity = std::max(capacity_ * 2, minimum_capacity);
+        const std::size_t capacity = std::max({needed, capacity_ * 2, minimum_capacity});
         const std::expected<T*, Error> items = allocator_.allocate_array<T>(capacity, tag_);
         if (!items) {
             return std::unexpected(items.error());

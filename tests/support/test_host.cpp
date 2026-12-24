@@ -10,6 +10,7 @@
 #include <cstring>
 #include <memory>
 #include <numeric>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -133,6 +134,10 @@ void MemoryFiles::fail_read(std::string place, rkpk_result result) {
     file->read_result = result;
 }
 
+void MemoryFiles::fail_list(std::string place, rkpk_result result) {
+    list_results_.insert_or_assign(std::move(place), result);
+}
+
 void MemoryFiles::cut(std::string_view place, std::size_t size) {
     files_.find(place)->second->text.resize(size);
 }
@@ -148,6 +153,7 @@ rkpk_file_functions MemoryFiles::interface() noexcept {
         .open = &MemoryFiles::open,
         .read = &MemoryFiles::read,
         .close = &MemoryFiles::close,
+        .list = &MemoryFiles::list,
     };
 }
 
@@ -191,6 +197,30 @@ void MemoryFiles::close(void* /*user_data*/, void* file) noexcept {
     if (file != nullptr) {
         static_cast<File*>(file)->open_count.fetch_sub(1, std::memory_order_relaxed);
     }
+}
+
+rkpk_result MemoryFiles::list(void* user_data, const char* place, std::size_t place_length,
+                              rkpk_list_callback callback, void* callback_data) noexcept {
+    auto* self = static_cast<MemoryFiles*>(user_data);
+    std::string folder(place, place_length);
+    self->list_calls_.fetch_add(1, std::memory_order_relaxed);
+    const auto failure = self->list_results_.find(folder);
+    if (!folder.empty() && !folder.ends_with('/') && !folder.ends_with('\\')) {
+        folder += '/';
+    }
+    rkpk_result result = RKPK_ERROR_NOT_FOUND;
+    // From the last file to the first one, because a host has no order.
+    for (const auto& file : std::views::reverse(self->files_)) {
+        const std::string_view name = file.first;
+        if (name.starts_with(folder)) {
+            result = RKPK_OK;
+            const std::string_view path = name.substr(folder.size());
+            if (callback(callback_data, path.data(), path.size()) != RKPK_LIST_CONTINUE) {
+                return RKPK_OK;
+            }
+        }
+    }
+    return failure != self->list_results_.end() ? failure->second : result;
 }
 
 std::size_t MemoryFiles::open_files() const noexcept {
@@ -254,6 +284,18 @@ Loaded TestHost::read(rkpk_file file, std::uint64_t position, std::size_t size) 
     part.result = rkpk_file_read(context, file, position, buffer.data(), size, &count);
     part.text = buffer.back() == guard ? buffer.substr(0, count) : "<write after the buffer>";
     return part;
+}
+
+Listed TestHost::list(std::string_view path) const {
+    Listed listed;
+    listed.result = rkpk_file_list(
+        context, path.data(), path.size(),
+        [](void* user_data, const char* file, std::size_t length) -> rkpk_list_action {
+            static_cast<Listed*>(user_data)->paths.emplace_back(file, length);
+            return RKPK_LIST_CONTINUE;
+        },
+        &listed);
+    return listed;
 }
 
 } // namespace rakit::test

@@ -15,7 +15,7 @@ A normal file in a folder on the disk, which is not in a pack. Developers change
 _Avoid_: Raw file, override
 
 **File list**:
-The part of a pack that says which files are in it: their paths, positions, sizes and checksums, in the order of the paths.
+The part of a pack that says which files are in it: their paths, positions, sizes and checksums, in the order of the paths. The function `rkpk_file_list` is something else: it lists the files below a path, from all sources.
 _Avoid_: Directory, index, table of contents
 
 **Patch pack**:

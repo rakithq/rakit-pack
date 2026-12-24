@@ -42,19 +42,19 @@ std::expected<std::string_view, Error> check_path(std::string_view path) noexcep
     return path;
 }
 
-std::expected<std::string_view, Error> check_start_path(std::string_view start_path) noexcept {
+std::expected<std::string_view, Error> check_folder_path(std::string_view path) noexcept {
     // First the length, with the two free slashes: with a wrong one from the
     // host, a look at the end of the text would be outside its memory.
-    if (start_path.size() > std::size_t{RKPK_MAX_PATH_LENGTH} + 2) {
+    if (path.size() > std::size_t{RKPK_MAX_PATH_LENGTH} + 2) {
         return std::unexpected(Error::invalid_path);
     }
-    if (start_path.empty() || start_path == "/") {
+    if (path.empty() || path == "/") {
         return std::string_view();
     }
-    if (start_path.ends_with('/')) {
-        start_path.remove_suffix(1);
+    if (path.ends_with('/')) {
+        path.remove_suffix(1);
     }
-    return check_path(start_path);
+    return check_path(path);
 }
 
 std::expected<std::string_view, Error> remove_start_path(std::string_view path,
@@ -73,6 +73,21 @@ std::expected<std::string_view, Error> remove_start_path(std::string_view path,
     // A path has no "/" at its end, so the rest is never empty.
     path.remove_prefix(1);
     return path;
+}
+
+std::expected<SourcePart, Error> find_source_part(std::string_view path,
+                                                  std::string_view start_path) noexcept {
+    // The path is the start path or a folder above it, so all files of the
+    // source are below it.
+    // NOLINTNEXTLINE(readability-suspicious-call-argument): the start path is below the path here.
+    if (path == start_path || remove_start_path(start_path, path)) {
+        return SourcePart{.folder = {}, .path = start_path};
+    }
+    const std::expected<std::string_view, Error> folder = remove_start_path(path, start_path);
+    if (!folder) {
+        return std::unexpected(folder.error());
+    }
+    return SourcePart{.folder = *folder, .path = path};
 }
 
 } // namespace rakit::pack

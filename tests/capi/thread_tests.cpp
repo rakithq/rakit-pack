@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+using rakit::test::Listed;
 using rakit::test::Loaded;
 using rakit::test::make_pack;
 using rakit::test::TemporaryFolder;
@@ -112,6 +113,14 @@ void load_and_release(const TestHost& host, const KnownFile& file, Mistakes& mis
     mistakes.expect(loaded.result == RKPK_OK && loaded.text == file.bytes);
 }
 
+// Lists all files of the test sources. The packs are files in their folder, so
+// the list has them too.
+void list_all(const TestHost& host, const std::vector<std::string>& expected, Mistakes& mistakes) {
+    const Listed listed = host.list("/");
+    mistakes.expect(listed.result == RKPK_OK && listed.paths == expected);
+    mistakes.expect(host.list("mod/").paths == std::vector<std::string>{"/mod/c.bin"});
+}
+
 // Reads all of an open file in parts, in an order that is not the one of the
 // file.
 void read_parts(const TestHost& host, rkpk_file open, const KnownFile& file, Mistakes& mistakes) {
@@ -137,13 +146,18 @@ bool is_invalid(const TestHost& host, rkpk_file file) {
            rkpk_file_close(host.context, file) == RKPK_ERROR_INVALID_HANDLE;
 }
 
-// Each thread loads a file, opens another one, reads it and closes it, many
-// times. The table has one slot for each thread, so no open can fail.
+// Each thread loads a file, opens another one, reads it and closes it, and lists
+// all files, many times. The table has one slot for each thread, so no open can fail.
 void use_all_files(const TestHost& host, std::size_t rounds) {
     const std::vector<KnownFile> files = known_files();
+    const std::vector<std::string> paths{
+        "/a.bin",     "/b.bin",     "/base.rkpk", "/empty.bin",
+        "/loose.bin", "/mod/c.bin", "/patch.bin", "/patch.rkpk",
+    };
     Mistakes mistakes;
     run_threads([&](std::size_t thread) {
         for (std::size_t round = 0; round < rounds; ++round) {
+            list_all(host, paths, mistakes);
             load_and_release(host, files[(round + thread) % files.size()], mistakes);
             const KnownFile& file = files[((round * 5) + thread) % files.size()];
             const rkpk_file open = host.open(file.path);
@@ -207,7 +221,7 @@ void take_and_close(const TestHost& host, const KnownFile& file, Pair& pair, std
 
 } // namespace
 
-TEST_CASE("many threads load, open, read and close in one context") {
+TEST_CASE("many threads load, open, read, close and list in one context") {
     TestHost host;
     host.files.add("game/base.rkpk", base_pack());
     host.files.add("game/patch.rkpk", patch_pack());
@@ -224,6 +238,7 @@ TEST_CASE("many threads load, open, read and close in one context") {
     // Only the two packs are open, and all memory came back.
     CHECK(host.files.open_files() == 2);
     CHECK(host.allocator.live_allocations(RKPK_MEMORY_TAG_FILE) == 0);
+    CHECK(host.allocator.live_allocations(RKPK_MEMORY_TAG_LIST) == 0);
     CHECK(host.allocator.errors() == 0);
     host.destroy();
     CHECK(host.allocator.live_allocations() == 0);
@@ -247,6 +262,7 @@ TEST_CASE("many threads use the desktop file functions in one context") {
     use_all_files(host, 100);
 
     CHECK(host.allocator.live_allocations(RKPK_MEMORY_TAG_FILE) == 0);
+    CHECK(host.allocator.live_allocations(RKPK_MEMORY_TAG_LIST) == 0);
     CHECK(host.allocator.errors() == 0);
 }
 

@@ -73,7 +73,7 @@ class CountingAllocator {
 
     // Made here, so that the allocator itself never calls the global operator
     // new.
-    std::vector<std::atomic<std::size_t>> live_by_tag_ = std::vector<std::atomic<std::size_t>>(3);
+    std::vector<std::atomic<std::size_t>> live_by_tag_ = std::vector<std::atomic<std::size_t>>(4);
     std::atomic<std::size_t> total_allocations_{0};
     std::atomic<std::size_t> last_size_{0};
     std::atomic<std::size_t> errors_{0};
@@ -92,6 +92,8 @@ class MemoryFiles {
     // Makes each read of the file at `place` give `result`. RKPK_OK stops
     // that.
     void fail_read(std::string place, rkpk_result result);
+    // Makes a list of the folder at `place` give `result` after its files.
+    void fail_list(std::string place, rkpk_result result);
     // Makes the file at `place` end after `size` bytes at a read, but not at
     // an open: another program cut the file after the library opened it.
     void cut(std::string_view place, std::size_t size);
@@ -107,6 +109,10 @@ class MemoryFiles {
     // All calls of the open function so far.
     [[nodiscard]] std::size_t open_calls() const noexcept {
         return open_calls_.load(std::memory_order_relaxed);
+    }
+    // All calls of the list function so far.
+    [[nodiscard]] std::size_t list_calls() const noexcept {
+        return list_calls_.load(std::memory_order_relaxed);
     }
     // The place of the last open on the thread that made this object.
     [[nodiscard]] const std::string& last_place() const noexcept { return last_place_; }
@@ -126,11 +132,15 @@ class MemoryFiles {
     static rkpk_result read(void* user_data, void* file, std::uint64_t position, void* buffer,
                             std::size_t size, std::size_t* out_size) noexcept;
     static void close(void* user_data, void* file) noexcept;
+    static rkpk_result list(void* user_data, const char* place, std::size_t place_length,
+                            rkpk_list_callback callback, void* callback_data) noexcept;
 
     std::map<std::string, std::unique_ptr<File>, std::less<>> files_;
+    std::map<std::string, rkpk_result, std::less<>> list_results_;
     std::string last_place_;
     std::thread::id owner_ = std::this_thread::get_id();
     std::atomic<std::size_t> open_calls_{0};
+    std::atomic<std::size_t> list_calls_{0};
 };
 
 // The bytes from a load or a read, copied, with the result. The library got the
@@ -138,6 +148,12 @@ class MemoryFiles {
 struct Loaded {
     rkpk_result result = RKPK_OK;
     std::string text;
+};
+
+// The paths from a list, in the order of the calls, with the result.
+struct Listed {
+    rkpk_result result = RKPK_OK;
+    std::vector<std::string> paths;
 };
 
 // A full host: the allocator, the files and a context description.
@@ -175,6 +191,8 @@ class TestHost {
     [[nodiscard]] rkpk_file open(std::string_view path) const noexcept;
     // Reads up to `size` bytes at `position` of an open file.
     [[nodiscard]] Loaded read(rkpk_file file, std::uint64_t position, std::size_t size) const;
+    // Lists all files below `path`.
+    [[nodiscard]] Listed list(std::string_view path) const;
 
     CountingAllocator allocator;
     MemoryFiles files;

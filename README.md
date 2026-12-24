@@ -12,8 +12,8 @@ folders as sources, and asks for a file by its path. A pack is one file that
 holds many game files. The free command-line tool `rakit-pack` makes the packs.
 
 > **Status: in development.** There is no release yet. Today the library loads
-> files from packs and folders, and reads parts of large ones, from many threads.
-> File lists and the watch for changed files come next: see the
+> files from packs and folders, reads parts of large ones, and lists the files
+> below a path, from many threads. The watch for changed files comes next: see the
 > [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each minor
 > version can break the API.
 
@@ -162,10 +162,35 @@ context stay too: `rkpk_source_remove` and `rkpk_context_destroy` give
 `RKPK_ERROR_BUSY`. A read makes no checksum test. `max_open_files` in
 `rkpk_context_desc` is the largest number of open files, 64 by default.
 
+## List files
+
+The game does not have to know the names of its files. It lists all files below a
+path, for example the missions or the scripts of a player:
+
+```c
+static rkpk_list_action add_mission(void* user_data, const char* path, size_t path_length) {
+    /* path is, for example, "/missions/first.txt", with no terminating zero */
+    return RKPK_LIST_CONTINUE; /* or RKPK_LIST_STOP */
+}
+
+rkpk_file_list(context, "missions", 8, add_mission, my_game);
+```
+
+The list has the files of all sources, each path one time and in the byte order of
+the paths, so it is the same on each computer. A load takes each path as it is, and
+the callback can load the files. The library collects the paths first, so an error
+comes with no call. The reasons are in
+[ADR 0011](docs/adr/0011-list-is-complete-before-its-first-call.md).
+
+Loose files in the folder of a pack are in the list too. With `/` as the path, the
+list thus also has the other files in that folder, for example the program and the
+pack itself. Put the files of the game into subfolders, and list one of them. The
+list does not go into a link to a folder.
+
 ## Threads
 
-Many threads can load, release, open, read and close files of one context at the
-same time, with no lock in the game. Two things are for the game to make sure:
+Many threads can load, release, open, read, close and list files of one context at
+the same time, with no lock in the game. Two things are for the game to make sure:
 
 - `rkpk_source_add`, `rkpk_source_remove` and `rkpk_context_destroy` run alone,
   while no other thread uses the context.

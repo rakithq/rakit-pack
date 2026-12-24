@@ -64,9 +64,14 @@ class Context {
     read(rkpk_file file, std::uint64_t position, std::span<unsigned char> buffer) const noexcept;
     [[nodiscard]] std::expected<void, Error> close(rkpk_file file) noexcept;
 
+    // Gives each file below `path` to `callback`, one time and in the order of
+    // the paths, until it stops the list.
+    [[nodiscard]] std::expected<void, Error>
+    list(std::string_view path, rkpk_list_callback callback, void* user_data) const noexcept;
+
   private:
     // Finds the file at `path` in the last source that has it. All functions
-    // that take a path use this search, so they always find the same file.
+    // that give a file use this search, so they always find the same one.
     // Makes no allocation.
     [[nodiscard]] std::expected<FoundFile, Error> search(std::string_view path) const noexcept;
     // Finds the file at `path`, which passed check_path() and has no start path,

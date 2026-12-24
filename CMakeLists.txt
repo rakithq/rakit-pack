@@ -40,6 +40,7 @@ add_library(rakit_pack_core OBJECT
     src/core/open_file_table.cpp
     src/core/pack_list.cpp
     src/core/path.cpp
+    src/core/path_list.cpp
     src/core/source_list.cpp
     src/core/xxh64.cpp)
 target_include_directories(rakit_pack_core PUBLIC include src)
@@ -72,6 +73,8 @@ target_include_directories(rakit_pack_desktop_family PUBLIC src)
 # (docs/adr/0005-desktop-helpers-as-family-files.md).
 add_library(rakit_pack_desktop
     src/desktop/files.cpp
+    src/desktop/folder_walk.cpp
+    src/desktop/system_result.cpp
     $<TARGET_OBJECTS:rakit_pack_desktop_family>)
 add_library(rakit::pack_desktop ALIAS rakit_pack_desktop)
 target_include_directories(rakit_pack_desktop PRIVATE src)

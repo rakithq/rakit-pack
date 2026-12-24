@@ -31,6 +31,13 @@ if(RAKIT_PACK_BUILD_TESTS)
             text/hello.txt)
     set_tests_properties(sample_show_file_sources PROPERTIES
         PASS_REGULAR_EXPRESSION "Hello from the patch")
+    # The watch mode runs its frames and ends.
+    add_test(NAME sample_show_file_watch
+        COMMAND show_file --watch 1 "${_show_file_data}" -- text/hello.txt)
+    add_test(NAME sample_show_file_watch_wrong_time
+        COMMAND show_file --watch 1s "${_show_file_data}" -- text/hello.txt)
+    set_tests_properties(sample_show_file_watch_wrong_time PROPERTIES
+        PASS_REGULAR_EXPRESSION "usage: show_file")
     # A command line that is not UTF-8 would break the path rules.
     add_test(NAME sample_show_file_utf8
         COMMAND show_file "${_show_file_data}" text/menü.txt)

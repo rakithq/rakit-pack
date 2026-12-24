@@ -78,6 +78,124 @@ extern "C" {
  */
 RKPK_DESKTOP_API rkpk_result rkpk_desktop_files_get_functions(rkpk_file_functions* out_functions);
 
+/**
+ * @brief A watch of loose files and of files in folder sources, so that a game can
+ * load a changed file again while it runs.
+ *
+ * Its lookup callback records each path that the game loads or opens, with each
+ * place where the library looks for the file, also when no file is there. A poll
+ * gives the paths whose file changed, appeared or disappeared. So a new loose file
+ * that replaces a file from a pack is a change, and its delete is one, too.
+ *
+ * The watch does not report a file that the game never asked for. After a change,
+ * the game can call rkpk_file_list again to find new files. The watch also does not
+ * see a change of a pack.
+ *
+ * The watch is for the time of development. It keeps each record until
+ * rkpk_desktop_watch_destroy, and a poll asks the operating system for the state of
+ * each recorded place. With many thousands of files, poll less often, for example
+ * ten times in a second. The watch gets its memory from the C heap.
+ *
+ * More than one context can use one watch. The poll then does not tell which
+ * context looked for a path.
+ *
+ * Many threads can load files with the lookup callback of one watch at the same
+ * time, also during a poll. The watch has a lock for this, so a load can wait until
+ * a poll has looked at all places. The watch does not hold the lock while it calls
+ * the game.
+ */
+typedef struct rkpk_desktop_watch rkpk_desktop_watch;
+
+/**
+ * @brief Makes a watch with no records.
+ *
+ * @code
+ * rkpk_desktop_watch* watch = NULL;
+ * rkpk_desktop_watch_create(&watch);
+ * rkpk_desktop_watch_get_lookup(watch, &desc.lookup);
+ * rkpk_context_create(&desc, &context);
+ * @endcode
+ *
+ * @param out_watch Gets the new watch on success, and null on failure.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT or RKPK_ERROR_OUT_OF_MEMORY.
+ */
+RKPK_DESKTOP_API rkpk_result rkpk_desktop_watch_create(rkpk_desktop_watch** out_watch);
+
+/**
+ * @brief Destroys a watch.
+ *
+ * Destroy the contexts that use its lookup callback first, because a load in them
+ * calls the watch. No poll runs during the call, so a function that a poll calls
+ * must not destroy the watch.
+ *
+ * @param watch The watch, or null. A null watch does nothing.
+ * @return RKPK_OK.
+ */
+RKPK_DESKTOP_API rkpk_result rkpk_desktop_watch_destroy(rkpk_desktop_watch* watch);
+
+/**
+ * @brief Gives the lookup callback of a watch, for rkpk_context_desc.lookup.
+ *
+ * The places must be the ones of rkpk_desktop_files_get_functions: the watch looks
+ * for the files at the same places of the operating system.
+ *
+ * The callback needs memory for a new record. With no memory, the load still works,
+ * but the watch does not know the file. The next poll then gives
+ * RKPK_ERROR_OUT_OF_MEMORY.
+ *
+ * @param watch The watch.
+ * @param out_lookup Gets the callback. On failure, it gets all zero.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT.
+ */
+RKPK_DESKTOP_API rkpk_result rkpk_desktop_watch_get_lookup(rkpk_desktop_watch* watch,
+                                                           rkpk_lookup* out_lookup);
+
+/**
+ * @brief Gets the path of one changed file from rkpk_desktop_watch_poll.
+ *
+ * It can load files, also the changed one.
+ *
+ * @param user_data The value that came with the callback.
+ * @param path The path (UTF-8, `path_length` bytes, with no terminating zero),
+ * exactly as the game gave it to the load or the open. It is valid only during the
+ * call.
+ * @param path_length The length of `path` in bytes.
+ */
+typedef void (*rkpk_desktop_changed_callback)(void* user_data, const char* path,
+                                              size_t path_length);
+
+/**
+ * @brief Finds the files that changed, and calls `callback` for the path of each
+ * one.
+ *
+ * Call it one time in each frame. A file counts as changed when it appears or
+ * disappears, or when it has another size or another time of its last change, and
+ * when it then stays the same for 100 ms: an editor can write a file in more than
+ * one step. A folder counts as no file. The poll sees a change only when it runs, so
+ * the report of a change needs two polls.
+ *
+ * Each change comes one time, also when the game loaded the changed file before the
+ * report. When more than one place of a path changed, for example in two sources,
+ * one poll gives the path one time. When the game uses two paths for one file, for
+ * example `a.txt` and `/a.txt`, the poll gives both.
+ *
+ * The poll first collects all paths, and then calls the game. One poll runs at a
+ * time: a poll from `callback`, or from another thread while a poll runs, does
+ * nothing and gives RKPK_OK. A later poll finds the changes that it did not look
+ * for.
+ *
+ * @param watch The watch.
+ * @param callback Gets each path, on the thread of the poll.
+ * @param user_data A value for the callback.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT. RKPK_ERROR_OUT_OF_MEMORY when
+ * the watch had no memory for a record since the last poll: the poll still gave all
+ * changes that it found, but the watch does not know one of the files. The next load
+ * of that file tries to record it again.
+ */
+RKPK_DESKTOP_API rkpk_result rkpk_desktop_watch_poll(rkpk_desktop_watch* watch,
+                                                     rkpk_desktop_changed_callback callback,
+                                                     void* user_data);
+
 #ifdef __cplusplus
 }
 #endif

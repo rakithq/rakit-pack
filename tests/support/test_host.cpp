@@ -118,6 +118,10 @@ void MemoryFiles::add(std::string place, std::string text) {
     files_.insert_or_assign(std::move(place), std::move(file));
 }
 
+void MemoryFiles::remove(std::string_view place) {
+    files_.erase(files_.find(place));
+}
+
 void MemoryFiles::fail_open(std::string place, rkpk_result result) {
     std::unique_ptr<File>& file = files_[std::move(place)];
     if (file == nullptr) {

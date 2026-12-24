@@ -4,6 +4,9 @@
 // The threads of a test start together and get no order from the test after
 // that: a lock or an ordered atomic number in the test could hide a race of the
 // library.
+#include "desktop/file_system.hpp"
+#include "desktop/loose_file_watch.hpp"
+#include "desktop/watch_list.hpp"
 #include "made_pack.hpp"
 #include "rakit_pack.h"
 #include "rakit_pack_desktop.h"
@@ -14,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <latch>
@@ -22,6 +26,9 @@
 #include <thread>
 #include <vector>
 
+using rakit::pack::desktop::FileStamp;
+using rakit::pack::desktop::LooseFileWatch;
+using rakit::pack::desktop::WatchList;
 using rakit::test::Listed;
 using rakit::test::Loaded;
 using rakit::test::make_pack;
@@ -374,4 +381,68 @@ TEST_CASE("many threads never have more open files than the maximum") {
     for (const rkpk_file file : files) {
         CHECK(rkpk_file_close(host.context, file) == RKPK_OK);
     }
+}
+
+// Two threads poll one watch, and one of them loads each changed file again. The
+// other threads load files that are new to the watch at the same time.
+TEST_CASE("many threads load files while two of them poll a watch") {
+    constexpr std::size_t rounds = 300;
+    // The time of change of all files. The test never puts the threads in an order.
+    std::atomic<std::int64_t> saved{1};
+    LooseFileWatch watch(
+        [](void* user_data, std::string_view /*place*/) noexcept {
+            const auto& time = *static_cast<const std::atomic<std::int64_t>*>(user_data);
+            return FileStamp{.exists = true, .time = time.load(relaxed), .size = 4};
+        },
+        &saved);
+    TestHost host;
+    host.files.add("game/base.rkpk", base_pack());
+    host.files.add("data/a.txt", "text");
+    host.desc.lookup = watch.lookup();
+    REQUIRE(host.create() == RKPK_OK);
+    REQUIRE(host.add_folder("data") != 0);
+    REQUIRE(host.add_pack("game/base.rkpk") != 0);
+    CHECK(host.load("a.txt").text == "text");
+
+    struct Game {
+        const TestHost* host = nullptr;
+        Mistakes mistakes;
+        std::atomic<std::size_t> reports{0};
+        // Two polls at the same time must not call the game twice.
+        std::atomic<std::size_t> calls{0};
+    } game;
+    game.host = &host;
+    const auto changed = [](void* user_data, const char* path, std::size_t path_length) {
+        auto& self = *static_cast<Game*>(user_data);
+        self.mistakes.expect(self.calls.fetch_add(1, relaxed) == 0);
+        const std::string_view name(path, path_length);
+        self.mistakes.expect(name == "a.txt" || name.starts_with("missing"));
+        if (name == "a.txt") {
+            self.mistakes.expect(self.host->load(name).text == "text");
+            self.reports.fetch_add(1, relaxed);
+        }
+        self.calls.fetch_sub(1, relaxed);
+    };
+    run_threads([&](std::size_t thread) {
+        std::chrono::steady_clock::time_point now{};
+        for (std::size_t round = 0; round < rounds; ++round) {
+            if (thread < 2) {
+                saved.fetch_add(round % 10 == 0 ? 1 : 0, relaxed);
+                now += WatchList::settle_time;
+                game.mistakes.expect(watch.poll(now, changed, &game) == RKPK_OK);
+                continue;
+            }
+            game.mistakes.expect(host.load("a.txt").text == "text");
+            const std::string missing = "missing" + std::to_string((thread * rounds) + round);
+            game.mistakes.expect(host.load(missing).result == RKPK_ERROR_NOT_FOUND);
+        }
+    });
+    // No poll of the threads left the watch in a wrong state.
+    game.reports.store(0);
+    saved.fetch_add(1);
+    const std::chrono::steady_clock::time_point end = std::chrono::steady_clock::now();
+    CHECK(watch.poll(end, changed, &game) == RKPK_OK);
+    CHECK(watch.poll(end + WatchList::settle_time, changed, &game) == RKPK_OK);
+    CHECK(game.reports.load() == 1);
+    CHECK(game.mistakes.count() == 0);
 }

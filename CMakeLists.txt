@@ -20,6 +20,9 @@ include(RakitBuild)
 option(RAKIT_PACK_BUILD_TESTS "Build the tests of Rakit Pack" ${PROJECT_IS_TOP_LEVEL})
 option(RAKIT_PACK_BUILD_TOOL "Build the tool rakit-pack, which makes packs" ${PROJECT_IS_TOP_LEVEL})
 option(RAKIT_PACK_BUILD_SAMPLES "Build the sample programs" ${PROJECT_IS_TOP_LEVEL})
+option(RAKIT_PACK_BUILD_SCREEN_SAMPLE
+    "Build the sample with a screen and music (needs SDL3 3.4 or later; downloads Rakit UI and Rakit Audio)"
+    OFF)
 option(RAKIT_PACK_BUILD_FUZZER "Build the libFuzzer program of the pack reader (Clang or MSVC)" OFF)
 option(RAKIT_PACK_BUILD_BENCHMARKS "Build the benchmarks of the C API (for development only)" OFF)
 
@@ -99,6 +102,10 @@ endif()
 
 if(RAKIT_PACK_BUILD_SAMPLES)
     add_subdirectory(samples)
+endif()
+
+if(RAKIT_PACK_BUILD_SCREEN_SAMPLE)
+    add_subdirectory(samples/screen_and_music)
 endif()
 
 if(RAKIT_PACK_BUILD_BENCHMARKS)

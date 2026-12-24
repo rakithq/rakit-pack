@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Night Drive</title>
+  <link rel="stylesheet" href="player.css">
+</head>
+<body data-model="player" data-class-playing="playing">
+  <div class="player">
+    <img class="cover" src="images/cover.png" alt="A road to the sun">
+    <div class="song">
+      <p class="label">Now playing from a pack</p>
+      <h1 id="title">Night Drive</h1>
+      <div class="bars">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+      <div class="controls">
+        <button id="toggle" data-on-click="toggle_music()">
+          <span data-if="playing">Pause</span><span data-if="!playing">Play</span>
+        </button>
+        <span class="time">{{time}}</span>
+      </div>
+      <p class="facts">The loading thread read <b>{{parts}}</b> parts of the music. Late: <b>{{late_parts}}</b></p>
+    </div>
+  </div>
+  <p class="hint" data-if="!changed">Save a loose file <b>ui/player.css</b> next to the pack, and this screen changes.</p>
+  <p class="hint" data-if="changed">Changed on the disk: <b>{{change}}</b></p>
+</body>
+</html>

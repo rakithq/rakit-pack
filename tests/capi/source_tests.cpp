@@ -164,6 +164,52 @@ TEST_CASE("source add rejects null arguments") {
     CHECK(host.allocator.live_allocations(RKPK_MEMORY_TAG_SOURCE) == 0);
 }
 
+TEST_CASE("source add copies the start path") {
+    TestHost host;
+    host.files.add("data/a.txt", "text");
+    REQUIRE(host.create() == RKPK_OK);
+    std::string start_path = "player";
+    host.add_folder("data", start_path);
+    start_path = "nobody";
+
+    CHECK(host.load("player/a.txt").text == "text");
+}
+
+TEST_CASE("source add gives an invalid path error for a bad start path") {
+    TestHost host;
+    host.files.add("base.rkpk", "not a pack");
+    REQUIRE(host.create() == RKPK_OK);
+    const std::string too_long(1025, 'a');
+    for (const std::string_view start_path : {
+             std::string_view("../player"),
+             std::string_view("a//b"),
+             std::string_view("player//"),
+             std::string_view("//"),
+             std::string_view("C:"),
+             std::string_view("a\\b"),
+             std::string_view("a\0b", 3),
+             std::string_view("\xFF"),
+             std::string_view(too_long),
+         }) {
+        rkpk_source_desc desc = folder_desc("base.rkpk");
+        desc.start_path = start_path.data();
+        desc.start_path_length = start_path.size();
+        CHECK(add_fails_with(host, desc) == RKPK_ERROR_INVALID_PATH);
+        desc.kind = RKPK_SOURCE_KIND_PACK;
+        CHECK(add_fails_with(host, desc) == RKPK_ERROR_INVALID_PATH);
+    }
+    // The library looks at the description before it opens the pack.
+    CHECK(host.files.open_calls() == 0);
+}
+
+TEST_CASE("source add rejects a null start path with a length") {
+    TestHost host;
+    REQUIRE(host.create() == RKPK_OK);
+    rkpk_source_desc desc = folder_desc("data");
+    desc.start_path_length = 6;
+    CHECK(add_fails_with(host, desc) == RKPK_ERROR_INVALID_ARGUMENT);
+}
+
 TEST_CASE("source add rejects a wrong struct size") {
     TestHost host;
     REQUIRE(host.create() == RKPK_OK);

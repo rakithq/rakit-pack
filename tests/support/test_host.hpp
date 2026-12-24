@@ -146,10 +146,11 @@ class TestHost {
     }
     // Adds a folder source, and gives its handle or 0.
     // NOLINTNEXTLINE(modernize-use-nodiscard): most tests need only the source, not its handle.
-    rkpk_source add_folder(std::string_view place) const noexcept;
+    rkpk_source add_folder(std::string_view place, std::string_view start_path = {}) const noexcept;
     // Adds a pack source, and gives its handle or 0.
     // NOLINTNEXTLINE(modernize-use-nodiscard): most tests need only the source, not its handle.
-    rkpk_source add_pack(std::string_view place, rkpk_source_flags flags = 0) const noexcept;
+    rkpk_source add_pack(std::string_view place, rkpk_source_flags flags = 0,
+                         std::string_view start_path = {}) const noexcept;
     // Loads a file, copies its bytes and releases them.
     [[nodiscard]] Loaded load(std::string_view path) const;
 
@@ -161,7 +162,8 @@ class TestHost {
 
   private:
     [[nodiscard]] rkpk_source add_source(rkpk_source_kind kind, std::string_view place,
-                                         rkpk_source_flags flags) const noexcept;
+                                         rkpk_source_flags flags,
+                                         std::string_view start_path) const noexcept;
 };
 
 } // namespace rakit::test

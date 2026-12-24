@@ -11,7 +11,7 @@ One file that holds many game files, with a file list. Its name usually ends wit
 _Avoid_: Archive, bundle, PAK, container
 
 **Loose file**:
-A normal file in a folder on the disk, which is not in a pack. Developers change loose files during development.
+A normal file in a folder on the disk, which is not in a pack. Developers change loose files during development. A loose file in the folder of a pack wins over the pack.
 _Avoid_: Raw file, override
 
 **File list**:

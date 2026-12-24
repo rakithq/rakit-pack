@@ -1,4 +1,5 @@
 // Tests of the desktop file functions, with real files in a new folder.
+#include "made_pack.hpp"
 #include "rakit_pack.h"
 #include "rakit_pack_desktop.h"
 #include "rakit_test.hpp"
@@ -27,6 +28,7 @@
 #include <unistd.h>
 #endif
 
+using rakit::test::make_pack;
 using rakit::test::TemporaryFolder;
 using rakit::test::TestHost;
 
@@ -53,6 +55,24 @@ class DesktopHost {
     }
 
   private:
+    TestHost host_;
+};
+
+// A context with one pack in `folder` that has a file with the text "pack" at
+// `path`.
+class DesktopPackHost {
+  public:
+    DesktopPackHost(const TemporaryFolder& folder, std::string_view path) : path_(path) {
+        const std::string place = folder.write(u8"base.rkpk", make_pack({{path, "pack"}}));
+        host_.functions = desktop_functions();
+        CHECK(host_.create() == RKPK_OK);
+        CHECK(host_.add_pack(place) != 0);
+    }
+    [[nodiscard]] std::string text() const { return host_.load(path_).text; }
+    [[nodiscard]] rkpk_result result() const { return host_.load(path_).result; }
+
+  private:
+    std::string path_;
     TestHost host_;
 };
 
@@ -167,6 +187,43 @@ TEST_CASE("desktop files give not found for a folder at the path") {
     CHECK(host.result("sound") == RKPK_ERROR_NOT_FOUND);
 }
 
+TEST_CASE("desktop files find a loose file next to a pack") {
+    const TemporaryFolder folder("files_loose");
+    create_folder(folder, u8"menü");
+    const DesktopPackHost host(folder, "menü/a.txt");
+    CHECK(host.text() == "pack");
+
+    const std::string loose = folder.write(u8"menü/a.txt", "loose");
+    CHECK(host.text() == "loose");
+    std::error_code error;
+    std::filesystem::remove(std::filesystem::path(std::u8string(loose.begin(), loose.end())),
+                            error);
+    CHECK(!error);
+    CHECK(host.text() == "pack");
+}
+
+// A read error would stop the search and hide the file in the pack.
+TEST_CASE("desktop files let a pack give a file that cannot be a loose file") {
+    // A folder at the path, and a file in the place of a folder.
+    const TemporaryFolder folder("files_not_loose");
+    create_folder(folder, u8"sound");
+    static_cast<void>(folder.write(u8"a.txt", "loose"));
+    CHECK(DesktopPackHost(folder, "sound").text() == "pack");
+    CHECK(DesktopPackHost(folder, "a.txt/b.txt").text() == "pack");
+    // A part that is longer than a name can be, and a path that is too long
+    // for macOS and Windows, but has only short parts.
+    CHECK(DesktopPackHost(folder, std::string(300, 'n')).text() == "pack");
+    std::string long_path = "p";
+    while (long_path.size() < 1023) {
+        long_path += "/p";
+    }
+    CHECK(DesktopPackHost(folder, long_path).text() == "pack");
+    // Names that a file system can refuse: a character that Unicode does not
+    // have, and the ones that Windows does not take.
+    CHECK(DesktopPackHost(folder, "\xEF\xBF\xBF.txt").text() == "pack");
+    CHECK(DesktopPackHost(folder, "what?<>|\"*.txt").text() == "pack");
+}
+
 #ifdef _WIN32
 // A pack can come from a system that has such names, so a search for a loose
 // file must go on.
@@ -231,6 +288,7 @@ TEST_CASE("desktop files give a read error for a file that another program locks
     REQUIRE(lock != INVALID_HANDLE_VALUE);
 
     CHECK(host.result("locked.txt") == RKPK_ERROR_FILE_READ);
+    CHECK(DesktopPackHost(folder, "locked.txt").result() == RKPK_ERROR_FILE_READ);
     CloseHandle(lock);
     CHECK(host.result("locked.txt") == RKPK_OK);
 }
@@ -246,6 +304,23 @@ TEST_CASE("desktop files give a read error for a file with no read permission") 
     const DesktopHost host(folder);
 
     CHECK(host.result("locked.txt") == RKPK_ERROR_FILE_READ);
+    // The file in a pack does not take its place.
+    CHECK(DesktopPackHost(folder, "locked.txt").result() == RKPK_ERROR_FILE_READ);
+}
+
+TEST_CASE("desktop files give a read error for a file in a folder with no permission") {
+    if (geteuid() == 0) {
+        std::printf("note: the root user can read each folder, so there is no test\n");
+        return;
+    }
+    const TemporaryFolder folder("files_closed_folder");
+    create_folder(folder, u8"closed");
+    static_cast<void>(folder.write(u8"closed/a.txt", "loose"));
+    const std::string path = folder.path() + "/closed";
+    REQUIRE(chmod(path.c_str(), 0) == 0);
+
+    CHECK(DesktopPackHost(folder, "closed/a.txt").result() == RKPK_ERROR_FILE_READ);
+    CHECK(chmod(path.c_str(), 0700) == 0);
 }
 
 TEST_CASE("desktop files give not found for a folder with no read permission") {
@@ -256,6 +331,7 @@ TEST_CASE("desktop files give not found for a folder with no read permission") {
     const DesktopHost host(folder);
 
     CHECK(host.result("locked") == RKPK_ERROR_NOT_FOUND);
+    CHECK(DesktopPackHost(folder, "locked").text() == "pack");
     // The end of the test removes the folder, and must look into it.
     CHECK(chmod(path.c_str(), 0700) == 0);
 }

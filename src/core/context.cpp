@@ -22,18 +22,17 @@
 namespace rakit::pack {
 namespace {
 
-// The place of a file: the place of its source, a "/" and its path. It is on
-// the stack, so that a search makes no allocation.
+// The place of a loose file: its folder, a "/" and its path. It is on the
+// stack, so that a search makes no allocation.
 class FilePlace {
   public:
-    // `path` passed check_path(), and the place of a source has its own limit,
-    // so the text always fits.
-    FilePlace(const Source& source, std::string_view path) noexcept {
-        const std::string_view folder(source.place, source.place_length);
+    // `path` passed check_path(), and `folder` is the place of a source or a
+    // part of it, which has its own limit, so the text always fits.
+    FilePlace(std::string_view folder, std::string_view path) noexcept {
         append(folder);
         // On Linux, a "\" at the end is a part of the name. A folder with such
         // a name is so rare that all systems have the same rule.
-        if (!folder.ends_with('/') && !folder.ends_with('\\')) {
+        if (!folder.empty() && !folder.ends_with('/') && !folder.ends_with('\\')) {
             append("/");
         }
         append(path);
@@ -50,6 +49,17 @@ class FilePlace {
     std::array<char, std::size_t{RKPK_MAX_PLACE_LENGTH} + 1 + RKPK_MAX_PATH_LENGTH> text_{};
     std::size_t length_ = 0;
 };
+
+// True when `source` is a pack and one of `later_sources` is a pack with the
+// same loose files. The search tried them for that pack already, so a second try
+// would only cost time.
+bool shares_loose_files(const Source& source, std::span<const Source> later_sources) noexcept {
+    return source.pack != nullptr && std::ranges::any_of(later_sources, [&](const Source& later) {
+               return later.pack != nullptr && later.has_loose_files() &&
+                      later.loose_folder() == source.loose_folder() &&
+                      later.start_path() == source.start_path();
+           });
+}
 
 // Loads `size` bytes at `position` of an open file.
 std::expected<LoadedFile, Error> load_bytes(const HostAllocator& allocator, const HostFile& file,
@@ -95,9 +105,13 @@ std::expected<LoadedFile, Error> Context::load(std::string_view path) const noex
     const std::span<const Source> sources = sources_.span();
     for (std::size_t index = sources.size(); index > 0; --index) {
         const Source& source = sources[index - 1];
-        const std::expected<LoadedFile, Error> file = source.pack != nullptr
-                                                          ? load_from_pack(source, *checked)
-                                                          : load_from_folder(source, *checked);
+        const std::expected<std::string_view, Error> rest =
+            remove_start_path(*checked, source.start_path());
+        if (!rest) {
+            continue;
+        }
+        const std::expected<LoadedFile, Error> file =
+            load_from_source(source, sources.subspan(index), *rest);
         // Any other error stops the search: the game must see that the file of
         // the later source has a problem, not get an older file.
         if (file || file.error() != Error::not_found) {
@@ -107,9 +121,24 @@ std::expected<LoadedFile, Error> Context::load(std::string_view path) const noex
     return std::unexpected(Error::not_found);
 }
 
-std::expected<LoadedFile, Error> Context::load_from_folder(const Source& source,
+std::expected<LoadedFile, Error> Context::load_from_source(const Source& source,
+                                                           std::span<const Source> later_sources,
                                                            std::string_view path) const noexcept {
-    const FilePlace place(source, path);
+    if (source.has_loose_files() && !shares_loose_files(source, later_sources)) {
+        const std::expected<LoadedFile, Error> file = load_loose_file(source.loose_folder(), path);
+        if (file || file.error() != Error::not_found) {
+            return file;
+        }
+    }
+    if (source.pack != nullptr) {
+        return load_from_pack(source, path);
+    }
+    return std::unexpected(Error::not_found);
+}
+
+std::expected<LoadedFile, Error> Context::load_loose_file(std::string_view folder,
+                                                          std::string_view path) const noexcept {
+    const FilePlace place(folder, path);
     const std::expected<HostFile, Error> file = HostFile::open(files_, place.view());
     if (!file) {
         return std::unexpected(file.error());

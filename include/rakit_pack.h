@@ -201,6 +201,8 @@ typedef struct rkpk_allocator {
  * `game/data/a.txt` or `game/base.rkpk`. For a file in a folder source, it is
  * the place of the source, a `/` and the path of the file in the folder. The
  * library puts no `/` there when the place of the source ends with `/` or `\`.
+ * For a loose file of a pack, the folder that contains the pack takes the place
+ * of the source (see rkpk_source_add).
  *
  * The library calls these functions only during a call of the host, on the
  * thread of that call. They must not call functions of the same context.
@@ -217,7 +219,9 @@ typedef struct rkpk_file_functions {
      *
      * Returns RKPK_OK, or:
      * - RKPK_ERROR_NOT_FOUND when there is no file at the place, also when a
-     *   folder is there. The search then goes on to the next source.
+     *   folder is there or when the system cannot have a file with this name.
+     *   The search then goes on. Most files of a game in packs have no loose
+     *   file, so this is a frequent result.
      * - RKPK_ERROR_OUT_OF_MEMORY when the host has no memory.
      * - RKPK_ERROR_FILE_READ when a file is there but does not open. Each
      *   other value counts as this one.
@@ -325,7 +329,13 @@ enum {
      * and the file list. The flag changes nothing for a folder, because loose
      * files have no checksum.
      */
-    RKPK_SOURCE_NO_CHECKSUM = 1
+    RKPK_SOURCE_NO_CHECKSUM = 1,
+    /**
+     * @brief A loose file in the folder of the pack does not replace a file in
+     * it, so the source has only the files of the pack. Set the flag for a
+     * released game. The flag changes nothing for a folder.
+     */
+    RKPK_SOURCE_NO_LOOSE_FILES = 2
 };
 
 /** @brief The description of a source. Set all bytes to zero first. */
@@ -345,11 +355,25 @@ typedef struct rkpk_source_desc {
     size_t place_length;
     /** @brief RKPK_SOURCE_* bits, or 0. An unknown bit is an error. */
     rkpk_source_flags flags;
+    /**
+     * @brief The start path: all files of the source get it in front of their
+     * own path. With `player`, the file `a.txt` of the source has the path
+     * `player/a.txt`, and the source has no file at another path.
+     *
+     * The path rules of rkpk_file_load apply to it, but it can also have a `/`
+     * at its end, and it can be empty: `player`, `player/` and `/player/` are
+     * the same. Null with the length 0, an empty text and `/` mean no start
+     * path. Uppercase and lowercase letters are always different in it, also
+     * for a folder on Windows. The library copies the text.
+     */
+    const char* start_path;
+    /** @brief The length of `start_path` in bytes. */
+    size_t start_path_length;
 } rkpk_source_desc;
 
 /**
  * @brief Adds a source at the end of the source list. The last source that
- * has a file wins.
+ * has a file wins. Thus a patch is one more pack at the end of the list.
  *
  * The function does not check that a folder exists: a folder that is not
  * there has no files.
@@ -360,18 +384,23 @@ typedef struct rkpk_source_desc {
  * do not read the files in the pack: rkpk_file_load checks the file that it
  * loads.
  *
- * Only the files of the pack count: a loose file next to the pack does not
- * replace a file in it.
+ * A loose file in the folder of the pack wins over the pack, also when the
+ * pack does not have the file. For the pack `game/base.rkpk`, the loose file of
+ * the path `a.txt` is `game/a.txt`. RKPK_SOURCE_NO_LOOSE_FILES turns this off.
+ * The folder of the pack is the part of its place before the last `/` or `\`.
+ * A pack with neither is in the working folder. When more than one pack has the
+ * same folder, byte for byte, and the same start path, a search tries the loose
+ * file one time, for the last of these packs.
  *
  * @param context The context.
  * @param desc The description of the source.
  * @param out_source Gets the handle of the new source on success, and 0 on
  * failure.
  * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT (also for a place with a
- * wrong length and for an unknown flag), RKPK_ERROR_INVALID_STRUCT_SIZE or
- * RKPK_ERROR_OUT_OF_MEMORY. For a pack also RKPK_ERROR_NOT_FOUND when there is
- * no file at the place, RKPK_ERROR_FILE_READ, RKPK_ERROR_INVALID_PACK or
- * RKPK_ERROR_UNSUPPORTED_PACK.
+ * wrong length and for an unknown flag), RKPK_ERROR_INVALID_STRUCT_SIZE,
+ * RKPK_ERROR_INVALID_PATH for a bad start path, or RKPK_ERROR_OUT_OF_MEMORY. For a pack also
+ * RKPK_ERROR_NOT_FOUND when there is no file at the place, RKPK_ERROR_FILE_READ,
+ * RKPK_ERROR_INVALID_PACK or RKPK_ERROR_UNSUPPORTED_PACK.
  */
 RKPK_API rkpk_result rkpk_source_add(rkpk_context* context, const rkpk_source_desc* desc,
                                      rkpk_source* out_source);
@@ -398,7 +427,10 @@ RKPK_API rkpk_result rkpk_source_remove(rkpk_context* context, rkpk_source sourc
 #define RKPK_FILE_ALIGNMENT 64
 
 /**
- * @brief Loads all bytes of a file.
+ * @brief Loads all bytes of a file from the last source that has it.
+ *
+ * Only a file that is not there lets the search go on to the next source. A
+ * file that is there but cannot be read stops it, and gives its error.
  *
  * The path rules: a path is UTF-8 and has `/` between its parts, for example
  * `sound/step.wav`. A `/` at the start changes nothing. After it, the path has

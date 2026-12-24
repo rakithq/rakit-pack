@@ -16,12 +16,35 @@ namespace rakit::pack {
 // One source of the source list: a pack or a folder.
 struct Source {
     rkpk_source handle;
-    // The place, in memory of the list.
-    char* place;
+    // The place and then the start path, in one block of the list.
+    char* text;
     std::size_t place_length;
+    std::size_t start_path_length;
     // The open pack, in memory of the list. Null for a folder.
     Pack* pack;
     // RKPK_SOURCE_* bits.
+    rkpk_source_flags flags;
+
+    [[nodiscard]] std::string_view place() const noexcept { return {text, place_length}; }
+    // False for a pack with RKPK_SOURCE_NO_LOOSE_FILES.
+    [[nodiscard]] bool has_loose_files() const noexcept {
+        return pack == nullptr || (flags & RKPK_SOURCE_NO_LOOSE_FILES) == 0;
+    }
+    // The folder where the loose files of the source are: the place of a
+    // folder, or the folder that contains a pack. It is empty for the working
+    // folder.
+    [[nodiscard]] std::string_view loose_folder() const noexcept;
+    // As check_start_path() gives it.
+    [[nodiscard]] std::string_view start_path() const noexcept {
+        return {text + place_length, start_path_length};
+    }
+};
+
+// The settings of a new source, which passed their checks. The list copies the
+// texts.
+struct SourceSettings {
+    std::string_view place;
+    std::string_view start_path;
     rkpk_source_flags flags;
 };
 
@@ -37,17 +60,16 @@ class SourceList {
     SourceList(SourceList&&) = delete;
     SourceList& operator=(SourceList&&) = delete;
 
-    // Adds a folder with a copy of `place` at the end of the list, and gives
-    // its handle. On failure, the list does not change.
-    [[nodiscard]] std::expected<rkpk_source, Error> add_folder(std::string_view place,
-                                                               rkpk_source_flags flags) noexcept;
+    // Adds a folder at the end of the list, and gives its handle. On failure,
+    // the list does not change.
+    [[nodiscard]] std::expected<rkpk_source, Error>
+    add_folder(const SourceSettings& settings) noexcept;
 
-    // Opens and checks the pack at `place`, and adds it as add_folder() does.
+    // Opens and checks the pack at the place, and adds it as add_folder() does.
     // Gives the errors of HostFile::open() and PackList::read(), too. `files`
     // must stay valid while the pack is in the list.
     [[nodiscard]] std::expected<rkpk_source, Error>
-    add_pack(std::string_view place, rkpk_source_flags flags,
-             const rkpk_file_functions& files) noexcept;
+    add_pack(const SourceSettings& settings, const rkpk_file_functions& files) noexcept;
 
     // Removes a source, and closes its pack. Gives Error::invalid_handle for a handle that names no
     // source.
@@ -58,8 +80,8 @@ class SourceList {
   private:
     // Adds a source at the end of the list. On failure, the caller still owns
     // `pack`.
-    [[nodiscard]] std::expected<rkpk_source, Error> add(std::string_view place, Pack* pack,
-                                                        rkpk_source_flags flags) noexcept;
+    [[nodiscard]] std::expected<rkpk_source, Error> add(const SourceSettings& settings,
+                                                        Pack* pack) noexcept;
     // Gives the memory of a source back, and closes its pack.
     void release(const Source& source) const noexcept;
 

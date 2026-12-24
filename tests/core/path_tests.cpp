@@ -8,7 +8,9 @@
 #include <string_view>
 
 using rakit::pack::check_path;
+using rakit::pack::check_start_path;
 using rakit::pack::Error;
+using rakit::pack::remove_start_path;
 
 namespace {
 
@@ -28,6 +30,17 @@ bool is_accepted(std::string_view path) {
     const std::expected<std::string_view, Error> plain = check_path(path);
     const std::expected<std::string_view, Error> slash = check_path(with_slash);
     return plain && *plain == path && slash && *slash == path;
+}
+
+// True when the rules accept `start_path` and give it as `expected`.
+bool is_start_path(std::string_view start_path, std::string_view expected) {
+    const std::expected<std::string_view, Error> checked = check_start_path(start_path);
+    return checked && *checked == expected;
+}
+
+bool is_refused_start_path(std::string_view start_path) {
+    const std::expected<std::string_view, Error> checked = check_start_path(start_path);
+    return !checked && checked.error() == Error::invalid_path;
 }
 
 } // namespace
@@ -141,4 +154,52 @@ TEST_CASE("path rules accept 1,024 bytes after the slash at the start and refuse
     }
     CHECK(is_accepted(text));
     CHECK(is_refused(text + "a"));
+}
+
+TEST_CASE("start path can have a slash at its start and at its end") {
+    CHECK(is_start_path("player", "player"));
+    CHECK(is_start_path("player/", "player"));
+    CHECK(is_start_path("/player", "player"));
+    CHECK(is_start_path("/player/", "player"));
+    CHECK(is_start_path("/a/b c/d/", "a/b c/d"));
+}
+
+TEST_CASE("start path can be empty") {
+    CHECK(is_start_path("", ""));
+    CHECK(is_start_path(std::string_view(), ""));
+    CHECK(is_start_path("/", ""));
+}
+
+TEST_CASE("start path follows the path rules") {
+    // Only one slash at each end is free.
+    CHECK(is_refused_start_path("//"));
+    CHECK(is_refused_start_path("//player"));
+    CHECK(is_refused_start_path("player//"));
+    CHECK(is_refused_start_path("a//b"));
+    CHECK(is_refused_start_path("."));
+    CHECK(is_refused_start_path("../player/"));
+    CHECK(is_refused_start_path("player\\"));
+    CHECK(is_refused_start_path("C:/player"));
+    CHECK(is_refused_start_path(std::string_view("player\0", 7)));
+    CHECK(is_refused_start_path("player\xFF/"));
+}
+
+// The slashes at the ends do not count, as for a path.
+TEST_CASE("start path has up to 1,024 bytes without the slashes at its ends") {
+    const std::string longest(1024, 'a');
+    CHECK(is_start_path("/" + longest + "/", longest));
+    CHECK(is_refused_start_path(longest + "a"));
+}
+
+TEST_CASE("start path comes off a path only at the limit of a part") {
+    CHECK(remove_start_path("player/a.txt", "player") == "a.txt");
+    CHECK(remove_start_path("player/a/b.txt", "player") == "a/b.txt");
+    CHECK(remove_start_path("player/a/b.txt", "player/a") == "b.txt");
+    CHECK(remove_start_path("a.txt", "") == "a.txt");
+    CHECK(!remove_start_path("player2/a.txt", "player"));
+    CHECK(!remove_start_path("play/a.txt", "player"));
+    CHECK(!remove_start_path("Player/a.txt", "player"));
+    CHECK(!remove_start_path("sound/player/a.txt", "player"));
+    // Nothing is left for the source.
+    CHECK(!remove_start_path("player", "player"));
 }

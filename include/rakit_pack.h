@@ -398,9 +398,10 @@ typedef struct rkpk_source_desc {
  * failure.
  * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT (also for a place with a
  * wrong length and for an unknown flag), RKPK_ERROR_INVALID_STRUCT_SIZE,
- * RKPK_ERROR_INVALID_PATH for a bad start path, or RKPK_ERROR_OUT_OF_MEMORY. For a pack also
- * RKPK_ERROR_NOT_FOUND when there is no file at the place, RKPK_ERROR_FILE_READ,
- * RKPK_ERROR_INVALID_PACK or RKPK_ERROR_UNSUPPORTED_PACK.
+ * RKPK_ERROR_INVALID_PATH for a bad start path, or RKPK_ERROR_OUT_OF_MEMORY.
+ * For a pack also RKPK_ERROR_NOT_FOUND when there is no file at the place,
+ * RKPK_ERROR_FILE_READ, RKPK_ERROR_INVALID_PACK or
+ * RKPK_ERROR_UNSUPPORTED_PACK.
  */
 RKPK_API rkpk_result rkpk_source_add(rkpk_context* context, const rkpk_source_desc* desc,
                                      rkpk_source* out_source);

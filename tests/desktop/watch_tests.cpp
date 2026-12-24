@@ -55,18 +55,20 @@ class WatchedHost {
   public:
     // Uses the watch of `other`, when there is one.
     explicit WatchedHost(WatchedHost* other = nullptr) {
-        host.desc.lookup = (other != nullptr ? *other : *this).watch_.lookup();
-        CHECK(host.create() == RKPK_OK);
+        host_.desc.lookup = (other != nullptr ? *other : *this).watch_.lookup();
+        CHECK(host_.create() == RKPK_OK);
     }
+
+    [[nodiscard]] TestHost& host() noexcept { return host_; }
 
     // Saves a file: the bytes and a new time of change.
     void save(const std::string& place, std::string text) {
         stamps_[place] = FileStamp{.exists = true, .time = ++last_time_, .size = text.size()};
-        host.files.add(place, std::move(text));
+        host_.files.add(place, std::move(text));
     }
     void remove(std::string_view place) {
         stamps_.erase(stamps_.find(place));
-        host.files.remove(place);
+        host_.files.remove(place);
     }
 
     // Moves the time on, and polls.
@@ -94,12 +96,11 @@ class WatchedHost {
 
     std::map<std::string, FileStamp, std::less<>> stamps_;
     std::int64_t last_time_ = 0;
-    Time now_{};
+    Time now_;
     // Before the host, whose context calls it.
     LooseFileWatch watch_{&WatchedHost::stamp, this};
 
-  public:
-    TestHost host;
+    TestHost host_;
 };
 
 } // namespace
@@ -107,8 +108,8 @@ class WatchedHost {
 TEST_CASE("watch reports a changed file one time after it stays the same for 100 ms") {
     WatchedHost game;
     game.save("data/a.txt", "old");
-    game.host.add_folder("data");
-    CHECK(game.host.load("a.txt").text == "old");
+    game.host().add_folder("data");
+    CHECK(game.host().load("a.txt").text == "old");
     CHECK(game.settle().empty());
 
     game.save("data/a.txt", "new");
@@ -120,24 +121,24 @@ TEST_CASE("watch reports a changed file one time after it stays the same for 100
 
 TEST_CASE("watch reports a new loose file of a packed file, and its delete") {
     WatchedHost game;
-    game.host.files.add("game/base.rkpk", make_pack({{"a.txt", "pack"}}));
-    game.host.add_pack("game/base.rkpk");
-    CHECK(game.host.load("a.txt").text == "pack");
+    game.host().files.add("game/base.rkpk", make_pack({{"a.txt", "pack"}}));
+    game.host().add_pack("game/base.rkpk");
+    CHECK(game.host().load("a.txt").text == "pack");
 
     game.save("game/a.txt", "loose");
     CHECK(game.settle() == Paths{"a.txt"});
-    CHECK(game.host.load("a.txt").text == "loose");
+    CHECK(game.host().load("a.txt").text == "loose");
     game.remove("game/a.txt");
     CHECK(game.settle() == Paths{"a.txt"});
-    CHECK(game.host.load("a.txt").text == "pack");
+    CHECK(game.host().load("a.txt").text == "pack");
 }
 
 TEST_CASE("watch reports two names of one file exactly as the game gave them") {
     WatchedHost game;
     game.save("data/a.txt", "old");
-    game.host.add_folder("data");
-    CHECK(game.host.load("a.txt").text == "old");
-    CHECK(game.host.load("/a.txt").text == "old");
+    game.host().add_folder("data");
+    CHECK(game.host().load("a.txt").text == "old");
+    CHECK(game.host().load("/a.txt").text == "old");
 
     game.save("data/a.txt", "new");
     CHECK(game.settle() == (Paths{"a.txt", "/a.txt"}));
@@ -146,9 +147,9 @@ TEST_CASE("watch reports two names of one file exactly as the game gave them") {
 TEST_CASE("watch reports the path and not the place of a source with a start path") {
     WatchedHost game;
     game.save("mods/a.txt", "old");
-    game.host.add_folder("mods", "player");
-    const rkpk_file file = game.host.open("player/a.txt");
-    CHECK(rkpk_file_close(game.host.context, file) == RKPK_OK);
+    game.host().add_folder("mods", "player");
+    const rkpk_file file = game.host().open("player/a.txt");
+    CHECK(rkpk_file_close(game.host().context, file) == RKPK_OK);
 
     game.save("mods/a.txt", "new");
     CHECK(game.settle() == Paths{"player/a.txt"});
@@ -156,8 +157,8 @@ TEST_CASE("watch reports the path and not the place of a source with a start pat
 
 TEST_CASE("watch does not report a new file that the game never asked for") {
     WatchedHost game;
-    game.host.add_folder("data");
-    CHECK(game.host.load("a.txt").result == RKPK_ERROR_NOT_FOUND);
+    game.host().add_folder("data");
+    CHECK(game.host().load("a.txt").result == RKPK_ERROR_NOT_FOUND);
 
     game.save("data/b.txt", "new");
     CHECK(game.settle().empty());
@@ -168,10 +169,10 @@ TEST_CASE("watch does not report a new file that the game never asked for") {
 
 TEST_CASE("watch gives a path one time when two of its places changed") {
     WatchedHost game;
-    game.host.add_folder("data");
-    game.host.add_folder("mods");
-    CHECK(game.host.load("a.txt").result == RKPK_ERROR_NOT_FOUND);
-    CHECK(game.host.load("b.txt").result == RKPK_ERROR_NOT_FOUND);
+    game.host().add_folder("data");
+    game.host().add_folder("mods");
+    CHECK(game.host().load("a.txt").result == RKPK_ERROR_NOT_FOUND);
+    CHECK(game.host().load("b.txt").result == RKPK_ERROR_NOT_FOUND);
 
     game.save("data/a.txt", "data");
     game.save("data/b.txt", "data");
@@ -183,12 +184,12 @@ TEST_CASE("watch gives a path one time when two of its places changed") {
 TEST_CASE("watch reports a change that a load saw before the poll") {
     WatchedHost game;
     game.save("data/a.txt", "old");
-    game.host.add_folder("data");
-    CHECK(game.host.load("a.txt").text == "old");
+    game.host().add_folder("data");
+    CHECK(game.host().load("a.txt").text == "old");
 
     // Another part of the game can still have the old bytes.
     game.save("data/a.txt", "new");
-    CHECK(game.host.load("a.txt").text == "new");
+    CHECK(game.host().load("a.txt").text == "new");
     CHECK(game.settle() == Paths{"a.txt"});
 }
 
@@ -196,9 +197,9 @@ TEST_CASE("watch callback can load the changed file and files that are new to th
     WatchedHost game;
     game.save("data/a.txt", "old");
     game.save("data/b.txt", "old");
-    game.host.add_folder("data");
-    CHECK(game.host.load("a.txt").text == "old");
-    CHECK(game.host.load("b.txt").text == "old");
+    game.host().add_folder("data");
+    CHECK(game.host().load("a.txt").text == "old");
+    CHECK(game.host().load("b.txt").text == "old");
     game.save("data/a.txt", "new a");
     game.save("data/b.txt", "new b");
     CHECK(game.poll_after(milliseconds(10)).empty());
@@ -206,12 +207,12 @@ TEST_CASE("watch callback can load the changed file and files that are new to th
     Paths texts;
     Changes changes;
     changes.then = [&](std::string_view path) {
-        texts.push_back(game.host.load(path).text);
+        texts.push_back(game.host().load(path).text);
         // The watch must make room for the new records while the poll still has a
         // path to give.
         for (int index = 0; index < 100; ++index) {
             const std::string missing = std::string(path) + std::to_string(index);
-            CHECK(game.host.load(missing).result == RKPK_ERROR_NOT_FOUND);
+            CHECK(game.host().load(missing).result == RKPK_ERROR_NOT_FOUND);
         }
     };
     CHECK(game.poll_after(milliseconds(100), changes) == RKPK_OK);
@@ -223,11 +224,11 @@ TEST_CASE("watch callback can load the changed file and files that are new to th
 
 TEST_CASE("watch gives all of many files that change together") {
     WatchedHost game;
-    game.host.add_folder("data");
+    game.host().add_folder("data");
     Paths expected;
     for (int index = 0; index < 100; ++index) {
         expected.push_back(std::to_string(index) + ".txt");
-        CHECK(game.host.load(expected.back()).result == RKPK_ERROR_NOT_FOUND);
+        CHECK(game.host().load(expected.back()).result == RKPK_ERROR_NOT_FOUND);
     }
     for (const std::string& path : expected) {
         game.save("data/" + path, "new");
@@ -237,9 +238,9 @@ TEST_CASE("watch gives all of many files that change together") {
 
 TEST_CASE("watch poll from its callback does nothing") {
     WatchedHost game;
-    game.host.add_folder("data");
+    game.host().add_folder("data");
     for (const std::string_view path : {"a.txt", "b.txt"}) {
-        CHECK(game.host.load(path).result == RKPK_ERROR_NOT_FOUND);
+        CHECK(game.host().load(path).result == RKPK_ERROR_NOT_FOUND);
     }
     game.save("data/a.txt", "new");
     game.save("data/b.txt", "new");
@@ -260,13 +261,13 @@ TEST_CASE("watch poll from its callback does nothing") {
 
 TEST_CASE("watch serves more than one context") {
     WatchedHost game;
-    game.host.add_folder("data");
-    CHECK(game.host.load("a.txt").result == RKPK_ERROR_NOT_FOUND);
+    game.host().add_folder("data");
+    CHECK(game.host().load("a.txt").result == RKPK_ERROR_NOT_FOUND);
     {
-        const WatchedHost other(&game);
-        other.host.add_folder("data");
-        other.host.add_folder("mods");
-        CHECK(other.host.load("a.txt").result == RKPK_ERROR_NOT_FOUND);
+        WatchedHost other(&game);
+        other.host().add_folder("data");
+        other.host().add_folder("mods");
+        CHECK(other.host().load("a.txt").result == RKPK_ERROR_NOT_FOUND);
     }
     game.save("data/a.txt", "new");
     CHECK(game.settle() == Paths{"a.txt"});
@@ -276,12 +277,12 @@ TEST_CASE("watch serves more than one context") {
 
 TEST_CASE("watch with no memory for a record reports it one time in the next poll") {
     WatchedHost game;
-    game.host.add_folder("data");
+    game.host().add_folder("data");
     // The library never gives such a path, so it stands for a failed allocation.
     const std::string long_path(100'000, 'a');
-    const rkpk_lookup& lookup = game.host.desc.lookup;
+    const rkpk_lookup& lookup = game.host().desc.lookup;
     lookup.callback(lookup.user_data, long_path.data(), long_path.size(), "data/a", 6);
-    CHECK(game.host.load("b.txt").result == RKPK_ERROR_NOT_FOUND);
+    CHECK(game.host().load("b.txt").result == RKPK_ERROR_NOT_FOUND);
     game.save("data/b.txt", "new");
 
     Changes changes;
@@ -295,8 +296,8 @@ TEST_CASE("watch takes the longest path and the longest place") {
     WatchedHost game;
     const std::string folder(4096, 'p');
     const std::string path = "/" + std::string(1024, 'a');
-    REQUIRE(game.host.add_folder(folder) != 0);
-    CHECK(game.host.load(path).result == RKPK_ERROR_NOT_FOUND);
+    REQUIRE(game.host().add_folder(folder) != 0);
+    CHECK(game.host().load(path).result == RKPK_ERROR_NOT_FOUND);
 
     game.save(folder + path, "new");
     CHECK(game.settle() == Paths{path});
@@ -308,11 +309,13 @@ namespace {
 class DesktopHost {
   public:
     explicit DesktopHost(std::string_view place) {
-        host.functions = desktop_functions();
-        host.desc.lookup = watch_.lookup();
-        CHECK(host.create() == RKPK_OK);
-        CHECK(host.add_folder(place) != 0);
+        host_.functions = desktop_functions();
+        host_.desc.lookup = watch_.lookup();
+        CHECK(host_.create() == RKPK_OK);
+        CHECK(host_.add_folder(place) != 0);
     }
+
+    [[nodiscard]] TestHost& host() noexcept { return host_; }
 
     Paths settle() {
         Changes changes;
@@ -325,10 +328,9 @@ class DesktopHost {
 
   private:
     LooseFileWatch watch_;
-    Time now_{};
+    Time now_;
 
-  public:
-    TestHost host;
+    TestHost host_;
 };
 
 } // namespace
@@ -337,12 +339,12 @@ TEST_CASE("watch sees real files that appear, change, move and disappear") {
     const TemporaryFolder folder("watch_real");
     DesktopHost game(folder.path());
     const std::string name = "menü.txt";
-    CHECK(game.host.load(name).result == RKPK_ERROR_NOT_FOUND);
+    CHECK(game.host().load(name).result == RKPK_ERROR_NOT_FOUND);
     CHECK(game.settle().empty());
 
     static_cast<void>(folder.write(u8"menü.txt", "one"));
     CHECK(game.settle() == Paths{name});
-    CHECK(game.host.load(name).text == "one");
+    CHECK(game.host().load(name).text == "one");
     static_cast<void>(folder.write(u8"menü.txt", "second"));
     CHECK(game.settle() == Paths{name});
     // Many editors write a new file and give it the name of the old one.
@@ -352,7 +354,7 @@ TEST_CASE("watch sees real files that appear, change, move and disappear") {
     std::filesystem::rename(root / u8"new.tmp", root / u8"menü.txt", error);
     CHECK(!error);
     CHECK(game.settle() == Paths{name});
-    CHECK(game.host.load(name).text == "the third");
+    CHECK(game.host().load(name).text == "the third");
     CHECK(std::filesystem::remove(root / u8"menü.txt", error));
     CHECK(game.settle() == Paths{name});
     CHECK(game.settle().empty());
@@ -361,7 +363,7 @@ TEST_CASE("watch sees real files that appear, change, move and disappear") {
 TEST_CASE("watch takes a folder as no file") {
     const TemporaryFolder folder("watch_folder");
     DesktopHost game(folder.path());
-    CHECK(game.host.load("levels").result == RKPK_ERROR_NOT_FOUND);
+    CHECK(game.host().load("levels").result == RKPK_ERROR_NOT_FOUND);
 
     const std::filesystem::path levels = std::filesystem::path(folder.path()) / "levels";
     std::error_code error;
@@ -379,7 +381,7 @@ TEST_CASE("watch sees a file at a place with the prefix for long paths") {
     const TemporaryFolder folder("watch_prefix");
     DesktopHost game(R"(\\?\)" + folder.path());
     static_cast<void>(folder.write(u8"a.txt", "old"));
-    CHECK(game.host.load("a.txt").text == "old");
+    CHECK(game.host().load("a.txt").text == "old");
 
     static_cast<void>(folder.write(u8"a.txt", "the new text"));
     CHECK(game.settle() == Paths{"a.txt"});

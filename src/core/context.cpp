@@ -3,13 +3,17 @@
 #include "core/error.hpp"
 #include "core/host_allocator.hpp"
 #include "core/host_file.hpp"
+#include "core/pack.hpp"
+#include "core/pack_list.hpp"
 #include "core/path.hpp"
 #include "core/source_list.hpp"
+#include "core/xxh64.hpp"
 #include "rakit_pack.h"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <expected>
 #include <limits>
 #include <span>
@@ -47,28 +51,29 @@ class FilePlace {
     std::size_t length_ = 0;
 };
 
-std::expected<LoadedFile, Error> load_all(const HostAllocator& allocator,
-                                          const HostFile& file) noexcept {
-    if (file.size() == 0) {
+// Loads `size` bytes at `position` of an open file.
+std::expected<LoadedFile, Error> load_bytes(const HostAllocator& allocator, const HostFile& file,
+                                            std::uint64_t position, std::uint64_t size) noexcept {
+    if (size == 0) {
         return LoadedFile{};
     }
     // A program with 32 bits has no memory for such a file.
-    if (file.size() > std::numeric_limits<std::size_t>::max()) {
+    if (size > std::numeric_limits<std::size_t>::max()) {
         return std::unexpected(Error::out_of_memory);
     }
-    const auto size = static_cast<std::size_t>(file.size());
+    const LoadedFile loaded{.data = nullptr, .size = static_cast<std::size_t>(size)};
     const std::expected<void*, Error> memory =
-        allocator.allocate_block(size, RKPK_FILE_ALIGNMENT, RKPK_MEMORY_TAG_FILE);
+        allocator.allocate_block(loaded.size, RKPK_FILE_ALIGNMENT, RKPK_MEMORY_TAG_FILE);
     if (!memory) {
         return std::unexpected(memory.error());
     }
     const std::expected<void, Error> read =
-        file.read_all(0, std::span(static_cast<unsigned char*>(*memory), size));
+        file.read_all(position, std::span(static_cast<unsigned char*>(*memory), loaded.size));
     if (!read) {
-        allocator.deallocate_block(*memory, size, RKPK_FILE_ALIGNMENT, RKPK_MEMORY_TAG_FILE);
+        allocator.deallocate_block(*memory, loaded.size, RKPK_FILE_ALIGNMENT, RKPK_MEMORY_TAG_FILE);
         return std::unexpected(read.error());
     }
-    return LoadedFile{.data = *memory, .size = size};
+    return LoadedFile{.data = *memory, .size = loaded.size};
 }
 
 } // namespace
@@ -89,22 +94,53 @@ std::expected<LoadedFile, Error> Context::load(std::string_view path) const noex
     }
     const std::span<const Source> sources = sources_.span();
     for (std::size_t index = sources.size(); index > 0; --index) {
-        const FilePlace place(sources[index - 1], *checked);
-        const std::expected<HostFile, Error> file = HostFile::open(files_, place.view());
-        if (file) {
-            return load_all(allocator_, *file);
-        }
+        const Source& source = sources[index - 1];
+        const std::expected<LoadedFile, Error> file = source.pack != nullptr
+                                                          ? load_from_pack(source, *checked)
+                                                          : load_from_folder(source, *checked);
         // Any other error stops the search: the game must see that the file of
         // the later source has a problem, not get an older file.
-        if (file.error() != Error::not_found) {
-            return std::unexpected(file.error());
+        if (file || file.error() != Error::not_found) {
+            return file;
         }
     }
     return std::unexpected(Error::not_found);
 }
 
+std::expected<LoadedFile, Error> Context::load_from_folder(const Source& source,
+                                                           std::string_view path) const noexcept {
+    const FilePlace place(source, path);
+    const std::expected<HostFile, Error> file = HostFile::open(files_, place.view());
+    if (!file) {
+        return std::unexpected(file.error());
+    }
+    return load_bytes(allocator_, *file, 0, file->size());
+}
+
+std::expected<LoadedFile, Error> Context::load_from_pack(const Source& source,
+                                                         std::string_view path) const noexcept {
+    const std::expected<PackedFile, Error> packed = source.pack->list.find(path);
+    if (!packed) {
+        return std::unexpected(packed.error());
+    }
+    const std::expected<LoadedFile, Error> file =
+        load_bytes(allocator_, source.pack->file, packed->position, packed->size);
+    if (!file || (source.flags & RKPK_SOURCE_NO_CHECKSUM) != 0) {
+        return file;
+    }
+    const std::span bytes(static_cast<const unsigned char*>(file->data), file->size);
+    if (xxh64(bytes) != packed->checksum) {
+        // An empty file has no memory.
+        if (file->data != nullptr) {
+            release(*file);
+        }
+        return std::unexpected(Error::checksum);
+    }
+    return file;
+}
+
 void Context::release(const LoadedFile& file) const noexcept {
-    // The memory came from the host allocator in load_all(): it is not const.
+    // The memory came from the host allocator in load_bytes(): it is not const.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): the C API gives the bytes as const.
     allocator_.deallocate_block(const_cast<void*>(file.data), file.size, RKPK_FILE_ALIGNMENT,
                                 RKPK_MEMORY_TAG_FILE);

@@ -1,6 +1,6 @@
 # Sample programs.
 
-# show_file: loads files from a folder and shows them.
+# show_file: loads files from a folder or a pack and shows them.
 add_executable(show_file show_file/main.c)
 target_link_libraries(show_file PRIVATE rakit::pack rakit::pack_desktop)
 # The static Rakit Pack libraries need the C++ standard library.
@@ -21,6 +21,9 @@ if(RAKIT_PACK_BUILD_TESTS)
         COMMAND show_file "${_show_file_data}" text/missing.txt)
     set_tests_properties(sample_show_file_not_found PROPERTIES
         PASS_REGULAR_EXPRESSION "text/missing.txt: not found")
+    set(_show_file_pack "${PROJECT_SOURCE_DIR}/tests/packs/version-1.rkpk")
+    add_test(NAME sample_show_file_pack
+        COMMAND show_file "${_show_file_pack}" text/lines.txt a/b.txt empty.bin)
     # A command line that is not UTF-8 would break the path rules.
     add_test(NAME sample_show_file_utf8
         COMMAND show_file "${_show_file_data}" text/menü.txt)

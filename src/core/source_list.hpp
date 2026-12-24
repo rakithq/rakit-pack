@@ -3,6 +3,7 @@
 #include "core/array.hpp"
 #include "core/error.hpp"
 #include "core/host_allocator.hpp"
+#include "core/pack.hpp"
 #include "rakit_pack.h"
 
 #include <cstddef>
@@ -12,12 +13,16 @@
 
 namespace rakit::pack {
 
-// One source of the source list: a folder.
+// One source of the source list: a pack or a folder.
 struct Source {
     rkpk_source handle;
     // The place, in memory of the list.
     char* place;
     std::size_t place_length;
+    // The open pack, in memory of the list. Null for a folder.
+    Pack* pack;
+    // RKPK_SOURCE_* bits.
+    rkpk_source_flags flags;
 };
 
 // The sources of a context, in the order in which the host added them. A
@@ -34,15 +39,30 @@ class SourceList {
 
     // Adds a folder with a copy of `place` at the end of the list, and gives
     // its handle. On failure, the list does not change.
-    [[nodiscard]] std::expected<rkpk_source, Error> add_folder(std::string_view place) noexcept;
+    [[nodiscard]] std::expected<rkpk_source, Error> add_folder(std::string_view place,
+                                                               rkpk_source_flags flags) noexcept;
 
-    // Removes a source. Gives Error::invalid_handle for a handle that names no
+    // Opens and checks the pack at `place`, and adds it as add_folder() does.
+    // Gives the errors of HostFile::open() and PackList::read(), too. `files`
+    // must stay valid while the pack is in the list.
+    [[nodiscard]] std::expected<rkpk_source, Error>
+    add_pack(std::string_view place, rkpk_source_flags flags,
+             const rkpk_file_functions& files) noexcept;
+
+    // Removes a source, and closes its pack. Gives Error::invalid_handle for a handle that names no
     // source.
     [[nodiscard]] std::expected<void, Error> remove(rkpk_source handle) noexcept;
 
     [[nodiscard]] std::span<const Source> span() const noexcept { return sources_.span(); }
 
   private:
+    // Adds a source at the end of the list. On failure, the caller still owns
+    // `pack`.
+    [[nodiscard]] std::expected<rkpk_source, Error> add(std::string_view place, Pack* pack,
+                                                        rkpk_source_flags flags) noexcept;
+    // Gives the memory of a source back, and closes its pack.
+    void release(const Source& source) const noexcept;
+
     HostAllocator allocator_;
     Array<Source> sources_;
     // The generation count of the handles: a handle is the number of sources

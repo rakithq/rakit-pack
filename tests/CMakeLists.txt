@@ -79,6 +79,13 @@ if(Python3_FOUND AND NOT WIN32)
         COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/scripts/check_abi_structs.sh ${PROJECT_SOURCE_DIR})
 endif()
 
+# The stored pack is the one that its script makes from docs/pack-format.md,
+# with no code of the library.
+if(Python3_FOUND AND NOT WIN32)
+    add_test(NAME rakit_pack_stored_pack
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/packs/make_version_1.py)
+endif()
+
 # Test of the benchmark comparison, with fake benchmark programs. It needs
 # Python 3.
 if(Python3_FOUND AND NOT WIN32)
@@ -100,23 +107,60 @@ add_library(rakit_pack_test_host STATIC support/test_host.cpp)
 target_include_directories(rakit_pack_test_host PUBLIC support)
 target_link_libraries(rakit_pack_test_host PUBLIC rakit::pack)
 
-# Main seam: the public C API, used the way a host uses it.
+# Main seam: the public C API, used the way a host uses it. To make
+# broken packs, the tests take the checksum and the byte order from the core.
 rakit_add_test(rakit_pack_capi_tests
     SOURCES
         capi/build_options_tests.cpp
         capi/context_tests.cpp
         capi/load_tests.cpp
+        capi/pack_tests.cpp
         capi/source_tests.cpp
         capi/version_tests.cpp
-    LIBRARIES rakit_pack_test_host rakit_test_new_counter)
+    LIBRARIES rakit_pack_core rakit_pack_test_host rakit_test_new_counter)
 # The bits that rkpk_get_build_options() must give for the CMake options of
 # this build. Rakit Pack has no build options.
-target_compile_definitions(rakit_pack_capi_tests PRIVATE RAKIT_TEST_BUILD_OPTIONS=0U)
+target_compile_definitions(rakit_pack_capi_tests PRIVATE
+    RAKIT_TEST_BUILD_OPTIONS=0U
+    RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
 
-# Module seam: the path rules.
+# Module seams: the pack reader, the path rules and the checksum.
 rakit_add_test(rakit_pack_core_tests
-    SOURCES core/path_tests.cpp
-    LIBRARIES rakit_pack_core)
+    SOURCES
+        core/pack_list_tests.cpp
+        core/path_tests.cpp
+        core/xxh64_tests.cpp
+    LIBRARIES rakit_pack_core rakit_pack_test_host)
+target_compile_definitions(rakit_pack_core_tests PRIVATE
+    RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
+
+if(RAKIT_PACK_BUILD_TOOL)
+    # Module seam: the pack writer. Tool seam: rakit-pack with real folders, its
+    # output and its exit codes.
+    rakit_add_test(rakit_pack_tool_tests
+        SOURCES
+            tool/make_tests.cpp
+            tool/pack_writer_tests.cpp
+            tool/path_problems_tests.cpp
+            tool/text_tests.cpp
+            support/debug_reports.cpp
+        LIBRARIES rakit_pack_tool_parts)
+    target_compile_definitions(rakit_pack_tool_tests PRIVATE
+        RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
+    add_test(NAME rakit_pack_tool_program
+        COMMAND ${CMAKE_COMMAND}
+            -DTOOL=$<TARGET_FILE:rakit_pack_tool>
+            -DPACKS=${CMAKE_CURRENT_SOURCE_DIR}/packs
+            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/tool_program
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/tool/check_tool.cmake)
+endif()
+
+# These programs take less than a second. Without a limit, a hang on a CI
+# runner shows its test only after 25 minutes.
+set_tests_properties(rakit_pack_capi_tests rakit_pack_core_tests PROPERTIES TIMEOUT 120)
+if(RAKIT_PACK_BUILD_TOOL)
+    set_tests_properties(rakit_pack_tool_tests rakit_pack_tool_program PROPERTIES TIMEOUT 120)
+endif()
 
 # The desktop part with real files, and the desktop family files with real files
 # and fake file states (the desktop helpers ADR in docs/adr).

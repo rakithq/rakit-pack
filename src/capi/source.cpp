@@ -1,7 +1,6 @@
 #include "capi/capi.hpp"
 #include "core/context.hpp"
 #include "core/error.hpp"
-#include "core/source_list.hpp"
 #include "rakit_pack.h"
 
 #include <cstddef>
@@ -10,8 +9,8 @@
 
 namespace {
 
+using rakit::pack::Context;
 using rakit::pack::Error;
-using rakit::pack::SourceList;
 using rakit::pack::capi::from_handle;
 using rakit::pack::capi::read_struct;
 using rakit::pack::capi::to_result;
@@ -19,19 +18,29 @@ using rakit::pack::capi::to_result;
 // The size of the struct in its first release.
 constexpr std::size_t source_desc_first_size = sizeof(rkpk_source_desc);
 
+constexpr rkpk_source_flags known_flags = RKPK_SOURCE_NO_CHECKSUM;
+
 // Checks a host description and adds a source from it.
-std::expected<rkpk_source, Error> add_source(SourceList& sources,
+std::expected<rkpk_source, Error> add_source(Context& context,
                                              const rkpk_source_desc& desc) noexcept {
     const std::expected<rkpk_source_desc, Error> settings =
         read_struct(desc, source_desc_first_size);
     if (!settings) {
         return std::unexpected(settings.error());
     }
-    if (settings->kind != RKPK_SOURCE_KIND_FOLDER || settings->place == nullptr ||
-        settings->place_length == 0 || settings->place_length > RKPK_MAX_PLACE_LENGTH) {
+    if (settings->place == nullptr || settings->place_length == 0 ||
+        settings->place_length > RKPK_MAX_PLACE_LENGTH || (settings->flags & ~known_flags) != 0) {
         return std::unexpected(Error::invalid_argument);
     }
-    return sources.add_folder(std::string_view(settings->place, settings->place_length));
+    const std::string_view place(settings->place, settings->place_length);
+    switch (settings->kind) {
+    case RKPK_SOURCE_KIND_FOLDER:
+        return context.sources().add_folder(place, settings->flags);
+    case RKPK_SOURCE_KIND_PACK:
+        return context.sources().add_pack(place, settings->flags, context.files());
+    default:
+        return std::unexpected(Error::invalid_argument);
+    }
 }
 
 } // namespace
@@ -45,8 +54,7 @@ extern "C" rkpk_result rkpk_source_add(rkpk_context* context, const rkpk_source_
     if (context == nullptr || desc == nullptr) {
         return RKPK_ERROR_INVALID_ARGUMENT;
     }
-    const std::expected<rkpk_source, Error> source =
-        add_source(from_handle(context)->sources(), *desc);
+    const std::expected<rkpk_source, Error> source = add_source(*from_handle(context), *desc);
     if (!source) {
         return to_result(source.error());
     }

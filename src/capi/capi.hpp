@@ -41,6 +41,12 @@ inline rkpk_result to_result(Error error) noexcept {
         return RKPK_ERROR_FILE_READ;
     case Error::invalid_handle:
         return RKPK_ERROR_INVALID_HANDLE;
+    case Error::invalid_pack:
+        return RKPK_ERROR_INVALID_PACK;
+    case Error::unsupported_pack:
+        return RKPK_ERROR_UNSUPPORTED_PACK;
+    case Error::checksum:
+        return RKPK_ERROR_CHECKSUM;
     }
     std::unreachable();
 }

@@ -1,13 +1,14 @@
 /*
- * Loads files from a folder by their paths, and shows them.
+ * Loads files from a folder or a pack by their paths, and shows them.
  *
  *     show_file FOLDER PATH...
+ *     show_file PACK PATH...
  *
  * For example: show_file samples/show_file/data text/hello.txt
  *
- * The folder is a source of a Rakit Pack context, so the program shows the
- * smallest host: an allocator, the file functions for the desktop, one source,
- * and a load with its release. It exits with 0 when all files loaded, with 1
+ * A name that ends with ".rkpk" is a pack. The folder or the pack is a source of a Rakit Pack
+ * context, so the program shows the smallest host: an allocator, the file functions for the
+ * desktop, one source, and a load with its release. It exits with 0 when all files loaded, with 1
  * when one did not, and with 2 for a wrong command line.
  */
 #include "rakit_pack.h"
@@ -59,6 +60,12 @@ static const char* result_text(rkpk_result result) {
         return "not found";
     case RKPK_ERROR_FILE_READ:
         return "cannot read the file";
+    case RKPK_ERROR_INVALID_PACK:
+        return "not a correct pack";
+    case RKPK_ERROR_UNSUPPORTED_PACK:
+        return "a pack for another version of the library";
+    case RKPK_ERROR_CHECKSUM:
+        return "the file in the pack is damaged";
     case RKPK_ERROR_OUT_OF_MEMORY:
         return "out of memory";
     default:
@@ -87,9 +94,15 @@ static int show_file(rkpk_context* context, const char* path) {
     return 1;
 }
 
+static int is_pack(const char* place) {
+    const char* const ending = ".rkpk";
+    const size_t length = strlen(place);
+    return length >= strlen(ending) && strcmp(place + length - strlen(ending), ending) == 0;
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) {
-        fprintf(stderr, "usage: show_file FOLDER PATH...\n");
+        fprintf(stderr, "usage: show_file FOLDER_OR_PACK PATH...\n");
         return 2;
     }
 
@@ -110,15 +123,16 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    rkpk_source_desc folder = {0};
-    folder.struct_size = sizeof(folder);
-    folder.kind = RKPK_SOURCE_KIND_FOLDER;
-    folder.place = argv[1];
-    folder.place_length = strlen(argv[1]);
+    /* From here on, a pack and a folder work in the same way. */
+    rkpk_source_desc source_desc = {0};
+    source_desc.struct_size = sizeof(source_desc);
+    source_desc.kind = is_pack(argv[1]) ? RKPK_SOURCE_KIND_PACK : RKPK_SOURCE_KIND_FOLDER;
+    source_desc.place = argv[1];
+    source_desc.place_length = strlen(argv[1]);
     rkpk_source source = 0;
-    result = rkpk_source_add(context, &folder, &source);
+    result = rkpk_source_add(context, &source_desc, &source);
     if (result != RKPK_OK) {
-        fprintf(stderr, "cannot add the folder '%s': %s\n", argv[1], result_text(result));
+        fprintf(stderr, "cannot add the source '%s': %s\n", argv[1], result_text(result));
         rkpk_context_destroy(context);
         return 1;
     }

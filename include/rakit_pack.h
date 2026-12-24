@@ -116,7 +116,10 @@ enum {
     RKPK_ERROR_OUT_OF_MEMORY = 4,
     /** @brief A path breaks the path rules (see rkpk_file_load). */
     RKPK_ERROR_INVALID_PATH = 5,
-    /** @brief No source has a file at the path. */
+    /**
+     * @brief No source has a file at the path, or there is no pack at the place
+     * of a new source.
+     */
     RKPK_ERROR_NOT_FOUND = 6,
     /**
      * @brief A file is there, but the file functions cannot open or read it,
@@ -127,7 +130,18 @@ enum {
      * @brief A handle names nothing, for example a source that the host
      * removed. The function changes nothing.
      */
-    RKPK_ERROR_INVALID_HANDLE = 8
+    RKPK_ERROR_INVALID_HANDLE = 8,
+    /**
+     * @brief A file is not a pack, or its header or its file list is damaged.
+     */
+    RKPK_ERROR_INVALID_PACK = 9,
+    /**
+     * @brief A pack has a format version or a compression that this library
+     * does not know, for example because the library is older than the pack.
+     */
+    RKPK_ERROR_UNSUPPORTED_PACK = 10,
+    /** @brief The bytes of a file in a pack are damaged. */
+    RKPK_ERROR_CHECKSUM = 11
 };
 
 /* ------------------------------------------------------------------------
@@ -139,7 +153,10 @@ typedef uint32_t rkpk_memory_tag;
 enum {
     /** @brief The context object. */
     RKPK_MEMORY_TAG_CONTEXT = 0,
-    /** @brief The source list, with the places of the sources. */
+    /**
+     * @brief The source list, with the places of the sources and the file lists
+     * of the packs.
+     */
     RKPK_MEMORY_TAG_SOURCE = 1,
     /**
      * @brief The bytes of a loaded file. The host gives them back with
@@ -181,9 +198,9 @@ typedef struct rkpk_allocator {
  * ready-made functions for the desktop.
  *
  * A place tells these functions where a file is, for example
- * `game/data/a.txt`. For a file in a folder source, it is the place of the
- * source, a `/` and the path of the file in the folder. The library puts no
- * `/` there when the place of the source ends with `/` or `\`.
+ * `game/data/a.txt` or `game/base.rkpk`. For a file in a folder source, it is
+ * the place of the source, a `/` and the path of the file in the folder. The
+ * library puts no `/` there when the place of the source ends with `/` or `\`.
  *
  * The library calls these functions only during a call of the host, on the
  * thread of that call. They must not call functions of the same context.
@@ -293,24 +310,41 @@ typedef uint64_t rkpk_source;
 typedef uint32_t rkpk_source_kind;
 enum {
     /** @brief A folder with files. */
-    RKPK_SOURCE_KIND_FOLDER = 1
+    RKPK_SOURCE_KIND_FOLDER = 1,
+    /** @brief A pack: one file that holds many files (docs/pack-format.md). */
+    RKPK_SOURCE_KIND_PACK = 2
+};
+
+/** @brief A set of RKPK_SOURCE_* bits that change how a source works. */
+typedef uint32_t rkpk_source_flags;
+enum {
+    /**
+     * @brief A load from the pack does not compare the checksum of the file.
+     * This saves time when the host trusts the disk, but a damaged file then
+     * gives damaged bytes and RKPK_OK. rkpk_source_add still checks the header
+     * and the file list. The flag changes nothing for a folder, because loose
+     * files have no checksum.
+     */
+    RKPK_SOURCE_NO_CHECKSUM = 1
 };
 
 /** @brief The description of a source. Set all bytes to zero first. */
 typedef struct rkpk_source_desc {
     /** @brief The size of this struct in the host: sizeof(rkpk_source_desc). */
     uint32_t struct_size;
-    /** @brief RKPK_SOURCE_KIND_FOLDER. */
+    /** @brief RKPK_SOURCE_KIND_FOLDER or RKPK_SOURCE_KIND_PACK. */
     rkpk_source_kind kind;
     /**
      * @brief The place of the source, for the host file functions, for example
-     * `game/data`. It has 1 to RKPK_MAX_PLACE_LENGTH bytes, with no
-     * terminating zero. The path rules do not apply to it. The library copies
-     * the text.
+     * `game/data` or `game/base.rkpk`. It has 1 to RKPK_MAX_PLACE_LENGTH bytes,
+     * with no terminating zero. The path rules do not apply to it. The library
+     * copies the text.
      */
     const char* place;
     /** @brief The length of `place` in bytes. */
     size_t place_length;
+    /** @brief RKPK_SOURCE_* bits, or 0. An unknown bit is an error. */
+    rkpk_source_flags flags;
 } rkpk_source_desc;
 
 /**
@@ -320,19 +354,31 @@ typedef struct rkpk_source_desc {
  * The function does not check that a folder exists: a folder that is not
  * there has no files.
  *
+ * The function opens a pack, reads its header and its file list, and checks
+ * them. The pack stays open until rkpk_source_remove or rkpk_context_destroy.
+ * The checks find damage, but not a change that a person made on purpose. They
+ * do not read the files in the pack: rkpk_file_load checks the file that it
+ * loads.
+ *
+ * Only the files of the pack count: a loose file next to the pack does not
+ * replace a file in it.
+ *
  * @param context The context.
  * @param desc The description of the source.
  * @param out_source Gets the handle of the new source on success, and 0 on
  * failure.
  * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT (also for a place with a
- * wrong length), RKPK_ERROR_INVALID_STRUCT_SIZE or RKPK_ERROR_OUT_OF_MEMORY.
+ * wrong length and for an unknown flag), RKPK_ERROR_INVALID_STRUCT_SIZE or
+ * RKPK_ERROR_OUT_OF_MEMORY. For a pack also RKPK_ERROR_NOT_FOUND when there is
+ * no file at the place, RKPK_ERROR_FILE_READ, RKPK_ERROR_INVALID_PACK or
+ * RKPK_ERROR_UNSUPPORTED_PACK.
  */
 RKPK_API rkpk_result rkpk_source_add(rkpk_context* context, const rkpk_source_desc* desc,
                                      rkpk_source* out_source);
 
 /**
- * @brief Removes a source from the source list. The bytes of files that the
- * host loaded from it stay valid.
+ * @brief Removes a source from the source list, and closes its pack. The bytes
+ * of files that the host loaded from it stay valid.
  *
  * @param context The context.
  * @param source The handle of the source.
@@ -376,7 +422,8 @@ RKPK_API rkpk_result rkpk_source_remove(rkpk_context* context, rkpk_source sourc
  * @param out_size Gets the number of bytes on success, and 0 on failure.
  * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT, RKPK_ERROR_INVALID_PATH,
  * RKPK_ERROR_NOT_FOUND, RKPK_ERROR_FILE_READ (also when the file became
- * smaller during the load) or RKPK_ERROR_OUT_OF_MEMORY.
+ * smaller during the load), RKPK_ERROR_OUT_OF_MEMORY or, for a file in a pack
+ * whose bytes do not have the checksum of the file list, RKPK_ERROR_CHECKSUM.
  */
 RKPK_API rkpk_result rkpk_file_load(rkpk_context* context, const char* path, size_t path_length,
                                     const void** out_data, size_t* out_size);

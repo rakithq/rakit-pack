@@ -9,12 +9,12 @@ Game files from packs and folders, by path.
 
 Rakit Pack is a C++23 library with a stable C API. The game adds packs and
 folders as sources, and asks for a file by its path. A pack is one file that
-holds many game files. A free command-line tool will make the packs.
+holds many game files. The free command-line tool `rakit-pack` makes the packs.
 
 > **Status: in development.** There is no release yet. Today the library loads
-> files from folders. Packs, reads of a part of a file, file lists and the
-> watch for changed files come next: see the
-> [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each
+> files from packs and folders. Loose files that replace files in a pack, reads
+> of a part of a file, file lists and the watch for changed files come next: see
+> the [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each
 > minor version can break the API.
 
 ## Load a file
@@ -58,6 +58,36 @@ full program, with an allocator, is
 ```sh
 build/debug/samples/show_file samples/show_file/data text/hello.txt
 ```
+
+## Make a pack
+
+```sh
+build/debug/tool/rakit-pack make samples/show_file/data data.rkpk
+build/debug/samples/show_file data.rkpk text/hello.txt
+```
+
+`make` takes all files below the folder. It shows what it ignores, for example
+names that start with a dot. When a name does not work on all systems, it shows
+all such names and makes no pack. An old pack stays until the new one is complete
+and checked. The exit code is 0 for success, 1 for a problem with the files or
+the pack, and 2 for a wrong command line.
+
+The game adds a pack in the same way as a folder, and the loads do not change:
+
+```c
+rkpk_source_desc pack = {0};
+pack.struct_size = sizeof(pack);
+pack.kind = RKPK_SOURCE_KIND_PACK;
+pack.place = "game/base.rkpk";
+pack.place_length = strlen(pack.place);
+rkpk_source_add(context, &pack, &source);
+```
+
+A load compares the checksum of the file, and gives `RKPK_ERROR_CHECKSUM` for a
+damaged one. The bytes of a pack are in
+[docs/pack-format.md](docs/pack-format.md).
+
+## The API
 
 The API is in [include/rakit_pack.h](include/rakit_pack.h), and the file
 functions for the desktop are in

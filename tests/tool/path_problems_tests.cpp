@@ -41,7 +41,7 @@ TEST_CASE("path problems accept names that work on all systems") {
     CHECK(problems_of({}).empty());
     CHECK(problems_of({"a.txt", "a/b.txt", "menü/日本.txt", "with space/~!@#$%&()[]{};,'+=-_",
                        "..a", "a..b", "conx", "com10", "com", "auxiliary.txt", "x.con", "lpt",
-                       std::string(1024, 'a')})
+                       "lptx", "common.txt", "company/logo.png", std::string(1024, 'a')})
               .empty());
 }
 

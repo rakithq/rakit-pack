@@ -36,13 +36,12 @@ bool is_device_name(std::string_view name) {
         {"1", "2", "3", "4", "5", "6", "7", "8", "9", "¹", "²", "³"});
     name = name.substr(0, name.find('.'));
     const std::string base = ascii_lowercase(name.substr(0, name.find_last_not_of(' ') + 1));
-    if (std::ranges::find(devices, base) != devices.end()) {
+    if (std::ranges::contains(devices, base)) {
         return true;
     }
     return std::ranges::any_of(numbered_devices, [&](std::string_view device) {
         return base.starts_with(device) &&
-               std::ranges::find(numbers, std::string_view(base).substr(device.size())) !=
-                   numbers.end();
+               std::ranges::contains(numbers, std::string_view(base).substr(device.size()));
     });
 }
 

@@ -1,8 +1,10 @@
 #include "core/context.hpp"
 
 #include "core/error.hpp"
+#include "core/found_file.hpp"
 #include "core/host_allocator.hpp"
 #include "core/host_file.hpp"
+#include "core/open_file_table.hpp"
 #include "core/pack.hpp"
 #include "core/pack_list.hpp"
 #include "core/path.hpp"
@@ -18,6 +20,7 @@
 #include <limits>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace rakit::pack {
 namespace {
@@ -62,43 +65,94 @@ bool shares_loose_files(const Source& source, std::span<const Source> later_sour
            });
 }
 
-// Loads `size` bytes at `position` of an open file.
-std::expected<LoadedFile, Error> load_bytes(const HostAllocator& allocator, const HostFile& file,
-                                            std::uint64_t position, std::uint64_t size) noexcept {
-    if (size == 0) {
-        return LoadedFile{};
+// Finds the file at `path` in the pack of `source`.
+std::expected<FoundFile, Error> find_in_pack(const Source& source, std::string_view path) noexcept {
+    const std::expected<PackedFile, Error> packed = source.pack->list.find(path);
+    if (!packed) {
+        return std::unexpected(packed.error());
     }
-    // A program with 32 bits has no memory for such a file.
-    if (size > std::numeric_limits<std::size_t>::max()) {
-        return std::unexpected(Error::out_of_memory);
-    }
-    const LoadedFile loaded{.data = nullptr, .size = static_cast<std::size_t>(size)};
-    const std::expected<void*, Error> memory =
-        allocator.allocate_block(loaded.size, RKPK_FILE_ALIGNMENT, RKPK_MEMORY_TAG_FILE);
-    if (!memory) {
-        return std::unexpected(memory.error());
-    }
-    const std::expected<void, Error> read =
-        file.read_all(position, std::span(static_cast<unsigned char*>(*memory), loaded.size));
-    if (!read) {
-        allocator.deallocate_block(*memory, loaded.size, RKPK_FILE_ALIGNMENT, RKPK_MEMORY_TAG_FILE);
-        return std::unexpected(read.error());
-    }
-    return LoadedFile{.data = *memory, .size = loaded.size};
+    return FoundFile{
+        .source = source.handle,
+        .pack = source.pack,
+        .loose_file = {},
+        .position = packed->position,
+        .size = packed->size,
+        .checksum = packed->checksum,
+        .has_checksum = (source.flags & RKPK_SOURCE_NO_CHECKSUM) == 0,
+    };
 }
 
 } // namespace
 
 std::expected<Context*, Error> Context::create(const HostAllocator& allocator,
-                                               const rkpk_file_functions& files) noexcept {
-    return allocator.create<Context>(RKPK_MEMORY_TAG_CONTEXT, allocator, files);
+                                               const rkpk_file_functions& files,
+                                               std::uint32_t max_open_files) noexcept {
+    const std::expected<Context*, Error> context =
+        allocator.create<Context>(RKPK_MEMORY_TAG_CONTEXT, allocator, files);
+    if (!context) {
+        return context;
+    }
+    if (const std::expected<void, Error> made = (*context)->open_files_.make_slots(max_open_files);
+        !made) {
+        allocator.destroy(*context, RKPK_MEMORY_TAG_CONTEXT);
+        return std::unexpected(made.error());
+    }
+    return context;
 }
 
-void Context::destroy(Context* context) noexcept {
+std::expected<void, Error> Context::destroy(Context* context) noexcept {
+    if (context->open_files_.has_files()) {
+        return std::unexpected(Error::busy);
+    }
     context->allocator_.destroy(context, RKPK_MEMORY_TAG_CONTEXT);
+    return {};
+}
+
+std::expected<void, Error> Context::remove_source(rkpk_source source) noexcept {
+    // An open file has the handle of a source that is in the list, so a wrong
+    // handle is never busy.
+    if (open_files_.has_files_of(source)) {
+        return std::unexpected(Error::busy);
+    }
+    return sources_.remove(source);
 }
 
 std::expected<LoadedFile, Error> Context::load(std::string_view path) const noexcept {
+    const std::expected<FoundFile, Error> found = search(path);
+    if (!found) {
+        return std::unexpected(found.error());
+    }
+    // A program with 32 bits has no memory for such a file.
+    if (found->size > std::numeric_limits<std::size_t>::max()) {
+        return std::unexpected(Error::out_of_memory);
+    }
+    LoadedFile loaded{.data = nullptr, .size = static_cast<std::size_t>(found->size)};
+    std::span<unsigned char> bytes;
+    if (loaded.size > 0) {
+        const std::expected<void*, Error> memory =
+            allocator_.allocate_block(loaded.size, RKPK_FILE_ALIGNMENT, RKPK_MEMORY_TAG_FILE);
+        if (!memory) {
+            return std::unexpected(memory.error());
+        }
+        loaded.data = *memory;
+        bytes = std::span(static_cast<unsigned char*>(*memory), loaded.size);
+        const std::expected<void, Error> read = found->host_file().read_all(found->position, bytes);
+        if (!read) {
+            release(loaded);
+            return std::unexpected(read.error());
+        }
+    }
+    if (found->has_checksum && xxh64(bytes) != found->checksum) {
+        // An empty file has no memory.
+        if (loaded.data != nullptr) {
+            release(loaded);
+        }
+        return std::unexpected(Error::checksum);
+    }
+    return loaded;
+}
+
+std::expected<FoundFile, Error> Context::search(std::string_view path) const noexcept {
     const std::expected<std::string_view, Error> checked = check_path(path);
     if (!checked) {
         return std::unexpected(checked.error());
@@ -111,8 +165,7 @@ std::expected<LoadedFile, Error> Context::load(std::string_view path) const noex
         if (!rest) {
             continue;
         }
-        const std::expected<LoadedFile, Error> file =
-            load_from_source(source, sources.subspan(index), *rest);
+        std::expected<FoundFile, Error> file = search_source(source, sources.subspan(index), *rest);
         // Any other error stops the search: the game must see that the file of
         // the later source has a problem, not get an older file.
         if (file || file.error() != Error::not_found) {
@@ -122,58 +175,84 @@ std::expected<LoadedFile, Error> Context::load(std::string_view path) const noex
     return std::unexpected(Error::not_found);
 }
 
-std::expected<LoadedFile, Error> Context::load_from_source(const Source& source,
-                                                           std::span<const Source> later_sources,
-                                                           std::string_view path) const noexcept {
+std::expected<FoundFile, Error> Context::search_source(const Source& source,
+                                                       std::span<const Source> later_sources,
+                                                       std::string_view path) const noexcept {
     if (source.has_loose_files() && !shares_loose_files(source, later_sources)) {
-        const std::expected<LoadedFile, Error> file = load_loose_file(source.loose_folder(), path);
-        if (file || file.error() != Error::not_found) {
-            return file;
+        const FilePlace place(source.loose_folder(), path);
+        std::expected<HostFile, Error> file = HostFile::open(files_, place.view());
+        if (file) {
+            const std::uint64_t size = file->size();
+            return FoundFile{
+                .source = source.handle,
+                .loose_file = std::move(*file),
+                .size = size,
+            };
+        }
+        if (file.error() != Error::not_found) {
+            return std::unexpected(file.error());
         }
     }
     if (source.pack != nullptr) {
-        return load_from_pack(source, path);
+        return find_in_pack(source, path);
     }
     return std::unexpected(Error::not_found);
 }
 
-std::expected<LoadedFile, Error> Context::load_loose_file(std::string_view folder,
-                                                          std::string_view path) const noexcept {
-    const FilePlace place(folder, path);
-    const std::expected<HostFile, Error> file = HostFile::open(files_, place.view());
-    if (!file) {
-        return std::unexpected(file.error());
-    }
-    return load_bytes(allocator_, *file, 0, file->size());
-}
-
-std::expected<LoadedFile, Error> Context::load_from_pack(const Source& source,
-                                                         std::string_view path) const noexcept {
-    const std::expected<PackedFile, Error> packed = source.pack->list.find(path);
-    if (!packed) {
-        return std::unexpected(packed.error());
-    }
-    const std::expected<LoadedFile, Error> file =
-        load_bytes(allocator_, source.pack->file, packed->position, packed->size);
-    if (!file || (source.flags & RKPK_SOURCE_NO_CHECKSUM) != 0) {
-        return file;
-    }
-    const std::span bytes(static_cast<const unsigned char*>(file->data), file->size);
-    if (xxh64(bytes) != packed->checksum) {
-        // An empty file has no memory.
-        if (file->data != nullptr) {
-            release(*file);
-        }
-        return std::unexpected(Error::checksum);
-    }
-    return file;
-}
-
 void Context::release(const LoadedFile& file) const noexcept {
-    // The memory came from the host allocator in load_bytes(): it is not const.
+    // The memory came from the host allocator in load(): it is not const.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast): the C API gives the bytes as const.
     allocator_.deallocate_block(const_cast<void*>(file.data), file.size, RKPK_FILE_ALIGNMENT,
                                 RKPK_MEMORY_TAG_FILE);
+}
+
+std::expected<rkpk_file, Error> Context::open(std::string_view path) noexcept {
+    // The search comes before the table: a path with no file then has its own
+    // error also when the table is full, and a failed search never has a slot.
+    std::expected<FoundFile, Error> found = search(path);
+    if (!found) {
+        return std::unexpected(found.error());
+    }
+    // When the table is full, a loose file closes here, with `found`.
+    return open_files_.add(std::move(*found));
+}
+
+std::expected<std::uint64_t, Error> Context::file_size(rkpk_file file) const noexcept {
+    const std::expected<const FoundFile*, Error> found = open_files_.find(file);
+    if (!found) {
+        return std::unexpected(found.error());
+    }
+    return (*found)->size;
+}
+
+std::expected<std::size_t, Error> Context::read(rkpk_file file, std::uint64_t position,
+                                                std::span<unsigned char> buffer) const noexcept {
+    const std::expected<const FoundFile*, Error> found = open_files_.find(file);
+    if (!found) {
+        return std::unexpected(found.error());
+    }
+    const FoundFile& from = **found;
+    // Never more than the rest of the file, because the bytes of the next file
+    // can come directly after it in a pack.
+    const std::uint64_t rest = position < from.size ? from.size - position : 0;
+    const auto count = static_cast<std::size_t>(std::min<std::uint64_t>(buffer.size(), rest));
+    if (count == 0) {
+        return 0;
+    }
+    // The sum cannot wrap around: the position is before the end of the file, and
+    // the file is inside the pack.
+    const std::expected<std::size_t, Error> read =
+        from.host_file().read(from.position + position, buffer.first(count));
+    // The file list says that the pack has these bytes, so the pack is damaged.
+    // A loose file can become smaller at any time.
+    if (read && *read < count && from.pack != nullptr) {
+        return std::unexpected(Error::file_read);
+    }
+    return read;
+}
+
+std::expected<void, Error> Context::close(rkpk_file file) noexcept {
+    return open_files_.close(file);
 }
 
 } // namespace rakit::pack

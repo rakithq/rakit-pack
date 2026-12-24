@@ -8,7 +8,8 @@
 
 namespace rakit::test {
 
-// Opens and lists `bytes` as a pack, and loads its files, three times:
+// Opens and lists `bytes` as a pack, and loads its files and reads them in parts,
+// three times:
 //   - as they are,
 //   - with right checksums, so that a change of the header or of the file list
 //     gets to the checks behind them,

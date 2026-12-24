@@ -3,6 +3,7 @@
 #include "rakit_pack.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <numeric>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 
 namespace rakit::test {
@@ -40,18 +42,20 @@ rkpk_allocator CountingAllocator::interface() noexcept {
 }
 
 std::size_t CountingAllocator::live_allocations() const noexcept {
-    return std::accumulate(live_by_tag_.begin(), live_by_tag_.end(), std::size_t{0});
+    return std::accumulate(
+        live_by_tag_.begin(), live_by_tag_.end(), std::size_t{0},
+        [](std::size_t sum, const auto& live) { return sum + live.load(relaxed); });
 }
 
 std::size_t CountingAllocator::live_allocations(rkpk_memory_tag tag) const noexcept {
-    return tag < live_by_tag_.size() ? live_by_tag_[tag] : 0;
+    return tag < live_by_tag_.size() ? live_by_tag_[tag].load(relaxed) : 0;
 }
 
 void* CountingAllocator::allocate(void* user_data, std::size_t size, std::size_t alignment,
                                   rkpk_memory_tag tag) noexcept {
     auto* self = static_cast<CountingAllocator*>(user_data);
     if (alignment == 0 || (alignment & (alignment - 1)) != 0 || tag >= self->live_by_tag_.size()) {
-        ++self->errors_;
+        self->errors_.fetch_add(1, relaxed);
         return nullptr;
     }
     if (self->fail_enabled_) {
@@ -84,9 +88,9 @@ void* CountingAllocator::allocate(void* user_data, std::size_t size, std::size_t
     // A pattern, so that a read of memory that the library did not write gives
     // a visible value and not zero.
     std::memset(memory, 0xCD, size);
-    ++self->live_by_tag_[tag];
-    ++self->total_allocations_;
-    self->last_size_ = size;
+    self->live_by_tag_[tag].fetch_add(1, relaxed);
+    self->total_allocations_.fetch_add(1, relaxed);
+    self->last_size_.store(size, relaxed);
     return memory;
 }
 
@@ -98,11 +102,11 @@ void CountingAllocator::deallocate(void* user_data, void* memory, std::size_t si
     std::memcpy(&header, header_bytes, sizeof(header));
     if (header.magic != live_magic || header.size != size || header.alignment != alignment ||
         header.tag != tag) {
-        ++self->errors_;
+        self->errors_.fetch_add(1, relaxed);
         return;
     }
     std::memset(header_bytes, 0, sizeof(header));
-    --self->live_by_tag_[tag];
+    self->live_by_tag_[tag].fetch_sub(1, relaxed);
     std::free(header.base);
 }
 
@@ -133,6 +137,10 @@ void MemoryFiles::cut(std::string_view place, std::size_t size) {
     files_.find(place)->second->text.resize(size);
 }
 
+void MemoryFiles::grow(std::string_view place, std::string_view text) {
+    files_.find(place)->second->text += text;
+}
+
 rkpk_file_functions MemoryFiles::interface() noexcept {
     return rkpk_file_functions{
         .struct_size = sizeof(rkpk_file_functions),
@@ -147,8 +155,10 @@ rkpk_result MemoryFiles::open(void* user_data, const char* place, std::size_t pl
                               void** out_file, std::uint64_t* out_size) noexcept {
     auto* self = static_cast<MemoryFiles*>(user_data);
     const std::string_view name(place, place_length);
-    ++self->open_calls_;
-    self->last_place_ = name;
+    self->open_calls_.fetch_add(1, std::memory_order_relaxed);
+    if (std::this_thread::get_id() == self->owner_) {
+        self->last_place_ = name;
+    }
     const auto found = self->files_.find(name);
     if (found == self->files_.end()) {
         return RKPK_ERROR_NOT_FOUND;
@@ -159,7 +169,7 @@ rkpk_result MemoryFiles::open(void* user_data, const char* place, std::size_t pl
     }
     *out_file = &file;
     *out_size = file.size;
-    ++file.open_count;
+    file.open_count.fetch_add(1, std::memory_order_relaxed);
     return RKPK_OK;
 }
 
@@ -179,14 +189,15 @@ rkpk_result MemoryFiles::read(void* /*user_data*/, void* file, std::uint64_t pos
 void MemoryFiles::close(void* /*user_data*/, void* file) noexcept {
     // Null is no open file, so all files stay open then.
     if (file != nullptr) {
-        --static_cast<File*>(file)->open_count;
+        static_cast<File*>(file)->open_count.fetch_sub(1, std::memory_order_relaxed);
     }
 }
 
 std::size_t MemoryFiles::open_files() const noexcept {
     return std::accumulate(
-        files_.begin(), files_.end(), std::size_t{0},
-        [](std::size_t sum, const auto& entry) { return sum + entry.second->open_count; });
+        files_.begin(), files_.end(), std::size_t{0}, [](std::size_t sum, const auto& entry) {
+            return sum + entry.second->open_count.load(std::memory_order_relaxed);
+        });
 }
 
 rkpk_source TestHost::add_folder(std::string_view place,
@@ -225,6 +236,24 @@ Loaded TestHost::load(std::string_view path) const {
     }
     rkpk_file_release(context, data, size);
     return loaded;
+}
+
+rkpk_file TestHost::open(std::string_view path) const noexcept {
+    rkpk_file file = 0;
+    rkpk_file_open(context, path.data(), path.size(), &file);
+    return file;
+}
+
+Loaded TestHost::read(rkpk_file file, std::uint64_t position, std::size_t size) const {
+    // One more byte than the library may write, so that a write after the end
+    // shows.
+    constexpr char guard = '#';
+    Loaded part;
+    std::string buffer(size + 1, guard);
+    std::size_t count = 0;
+    part.result = rkpk_file_read(context, file, position, buffer.data(), size, &count);
+    part.text = buffer.back() == guard ? buffer.substr(0, count) : "<write after the buffer>";
+    return part;
 }
 
 } // namespace rakit::test

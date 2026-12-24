@@ -137,7 +137,9 @@ of the tool does.
 
 `rkpk_file_load` compares the checksum of the file that it loads, also for an
 empty file. A wrong one gives `RKPK_ERROR_CHECKSUM` and no bytes. A source with
-the flag `RKPK_SOURCE_NO_CHECKSUM` does not do this.
+the flag `RKPK_SOURCE_NO_CHECKSUM` does not do this. `rkpk_file_read` gives a part
+of a file and compares no checksum, because the checksum is for all bytes of the
+file.
 
 The checksums find damage, for example from a bad disk or a download that
 stopped. They do not stop a person who changes a pack on purpose.

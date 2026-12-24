@@ -44,6 +44,12 @@ _Avoid_: Mount point, prefix, root
 Where a pack, a folder or a loose file is, as the host file functions understand it, for example `game/base.rkpk`. The path rules do not apply to it.
 _Avoid_: Location, real path, native path
 
+### Open files
+
+**Open file**:
+A file that the game opened to read parts of it, for example music. It stays on the source that the search found until the game closes it.
+_Avoid_: Stream, file object, descriptor
+
 ### Around the library
 
 **Host**:

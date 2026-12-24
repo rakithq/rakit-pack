@@ -8,6 +8,7 @@
 #include <expected>
 #include <limits>
 #include <new> // IWYU pragma: keep (placement new in create())
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -61,6 +62,41 @@ class HostAllocator {
     template <class T>
     void deallocate_array(T* memory, std::size_t count, rkpk_memory_tag tag) const noexcept {
         deallocate_block(static_cast<void*>(memory), count * sizeof(T), alignof(T), tag);
+    }
+
+    // Makes `count` objects of T in one block, each with its default value.
+    // Gives the errors of allocate_block().
+    template <class T>
+    [[nodiscard]] std::expected<std::span<T>, Error>
+    create_array(std::size_t count, rkpk_memory_tag tag) const noexcept {
+        // The size must not wrap around: with 32 bits, a small block would then
+        // take the place of a large one.
+        if (count > std::numeric_limits<std::size_t>::max() / sizeof(T)) {
+            return std::unexpected(Error::out_of_memory);
+        }
+        const std::expected<void*, Error> memory =
+            allocate_block(count * sizeof(T), alignof(T), tag);
+        if (!memory) {
+            return std::unexpected(memory.error());
+        }
+        T* first = static_cast<T*>(*memory);
+        for (std::size_t index = 0; index < count; ++index) {
+            ::new (static_cast<void*>(first + index)) T();
+        }
+        return std::span(first, count);
+    }
+
+    // Destroys the objects from create_array() and releases their memory. An
+    // empty array has none.
+    template <class T>
+    void destroy_array(std::span<T> objects, rkpk_memory_tag tag) const noexcept {
+        if (objects.empty()) {
+            return;
+        }
+        for (T& object : objects) {
+            object.~T();
+        }
+        deallocate_block(objects.data(), objects.size_bytes(), alignof(T), tag);
     }
 
     // A block of `size` bytes with `alignment`, a power of two. Gives

@@ -13,17 +13,17 @@
         }                                                                                          \
     } while (0)
 
-/* The allocator has one block, which the context takes. */
-static _Alignas(16) unsigned char memory[1024];
+/* The allocator has two blocks, which the context and its table of open files
+ * take. */
+static _Alignas(16) unsigned char memory[2][1024];
 
 static void* allocate(void* user_data, size_t size, size_t alignment, rkpk_memory_tag tag) {
     int* live = user_data;
     (void)tag;
-    if (*live != 0 || size > sizeof(memory) || alignment > 16) {
+    if (*live == 2 || size > sizeof(memory[0]) || alignment > 16) {
         return NULL;
     }
-    *live = 1;
-    return memory;
+    return memory[(*live)++];
 }
 
 static void deallocate(void* user_data, void* block, size_t size, size_t alignment,
@@ -33,7 +33,7 @@ static void deallocate(void* user_data, void* block, size_t size, size_t alignme
     (void)size;
     (void)alignment;
     (void)tag;
-    *live = 0;
+    --*live;
 }
 
 int main(void) {
@@ -52,10 +52,11 @@ int main(void) {
     desc.allocator.allocate = allocate;
     desc.allocator.deallocate = deallocate;
     desc.files = &files;
+    desc.max_open_files = 4;
     rkpk_context* context = NULL;
     CHECK(rkpk_context_create(&desc, &context) == RKPK_OK);
 
-    /* The block is in use, so there is no memory for the source. */
+    /* The blocks are in use, so there is no memory for the source. */
     rkpk_source_desc folder = {0};
     folder.struct_size = sizeof(folder);
     folder.kind = RKPK_SOURCE_KIND_FOLDER;
@@ -69,6 +70,15 @@ int main(void) {
     size_t size = 0;
     CHECK(rkpk_file_load(context, "a.txt", 5, &data, &size) == RKPK_ERROR_NOT_FOUND);
     CHECK(rkpk_file_release(context, data, size) == RKPK_OK);
+
+    rkpk_file file = 0;
+    uint64_t file_size = 0;
+    unsigned char bytes[4];
+    CHECK(rkpk_file_open(context, "a.txt", 5, &file) == RKPK_ERROR_NOT_FOUND);
+    CHECK(rkpk_file_get_size(context, file, &file_size) == RKPK_ERROR_INVALID_HANDLE);
+    CHECK(rkpk_file_read(context, file, 0, bytes, sizeof(bytes), &size) ==
+          RKPK_ERROR_INVALID_HANDLE);
+    CHECK(rkpk_file_close(context, file) == RKPK_ERROR_INVALID_HANDLE);
     CHECK(rkpk_context_destroy(context) == RKPK_OK);
     CHECK(live == 0);
     return 0;

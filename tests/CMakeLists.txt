@@ -114,6 +114,7 @@ rakit_add_test(rakit_pack_capi_tests
         capi/build_options_tests.cpp
         capi/context_tests.cpp
         capi/load_tests.cpp
+        capi/open_file_tests.cpp
         capi/pack_tests.cpp
         capi/search_tests.cpp
         capi/source_tests.cpp
@@ -206,6 +207,22 @@ rakit_add_test(rakit_pack_desktop_tests
         rakit_pack_core
         rakit_pack_test_host
         Threads::Threads)
+
+# Many threads with one context, with files in memory and with the desktop file
+# functions. CI runs it with ThreadSanitizer too: the ci-tsan preset builds and
+# runs only this program. It has no counter of the global operator new, because
+# the runtime of the sanitizer has its own.
+rakit_add_test(rakit_pack_thread_tests
+    SOURCES capi/thread_tests.cpp
+    LIBRARIES
+        rakit::pack
+        rakit::pack_desktop
+        rakit_pack_core
+        rakit_pack_test_host
+        Threads::Threads)
+# The test needs the processor for its threads, so no other test runs at the same
+# time.
+set_tests_properties(rakit_pack_thread_tests PROPERTIES RUN_SERIAL ON TIMEOUT 300)
 
 # A C program that uses the C API. It checks that the headers are valid C11 and
 # that a C host can link the libraries.

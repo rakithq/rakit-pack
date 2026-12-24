@@ -8,12 +8,16 @@
 #include <expected>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace rakit::pack {
 
 // A file that the host opened. It closes at the end of a scope.
 class HostFile {
   public:
+    // No file. Only a move can put one here.
+    HostFile() noexcept = default;
+
     // Opens the file at `place`. Gives Error::not_found when no file is there.
     [[nodiscard]] static std::expected<HostFile, Error> open(const rkpk_file_functions& functions,
                                                              std::string_view place) noexcept {
@@ -41,22 +45,44 @@ class HostFile {
         : functions_(other.functions_), file_(other.file_), size_(other.size_) {
         other.functions_ = nullptr;
     }
-    HostFile& operator=(HostFile&&) = delete;
+    // The file that was here closes with `other`.
+    HostFile& operator=(HostFile&& other) noexcept {
+        std::swap(functions_, other.functions_);
+        std::swap(file_, other.file_);
+        std::swap(size_, other.size_);
+        return *this;
+    }
 
     // The size of the file at its open.
     [[nodiscard]] std::uint64_t size() const noexcept { return size_; }
 
-    // Fills all of `buffer` from `position`. A file that ends before that
-    // gives Error::file_read.
-    [[nodiscard]] std::expected<void, Error>
-    read_all(std::uint64_t position, std::span<unsigned char> buffer) const noexcept {
+    // Reads bytes from `position` into `buffer`, and gives their number. It is
+    // smaller than the size of `buffer` only at the end of the file.
+    [[nodiscard]] std::expected<std::size_t, Error>
+    read(std::uint64_t position, std::span<unsigned char> buffer) const noexcept {
         std::size_t read_size = 0;
         const rkpk_result result = functions_->read(functions_->user_data, file_, position,
                                                     buffer.data(), buffer.size(), &read_size);
         if (result != RKPK_OK) {
             return std::unexpected(to_error(result));
         }
-        if (read_size != buffer.size()) {
+        // The host must not count more bytes than the buffer has. With such a
+        // number, the game would read memory after its buffer.
+        if (read_size > buffer.size()) {
+            return std::unexpected(Error::file_read);
+        }
+        return read_size;
+    }
+
+    // Fills all of `buffer` from `position`. A file that ends before that
+    // gives Error::file_read.
+    [[nodiscard]] std::expected<void, Error>
+    read_all(std::uint64_t position, std::span<unsigned char> buffer) const noexcept {
+        const std::expected<std::size_t, Error> read_size = read(position, buffer);
+        if (!read_size) {
+            return std::unexpected(read_size.error());
+        }
+        if (*read_size != buffer.size()) {
             return std::unexpected(Error::file_read);
         }
         return {};
@@ -72,10 +98,10 @@ class HostFile {
         return result == RKPK_ERROR_OUT_OF_MEMORY ? Error::out_of_memory : Error::file_read;
     }
 
-    // Null after a move.
-    const rkpk_file_functions* functions_;
-    void* file_;
-    std::uint64_t size_;
+    // Null when there is no file.
+    const rkpk_file_functions* functions_ = nullptr;
+    void* file_ = nullptr;
+    std::uint64_t size_ = 0;
 };
 
 } // namespace rakit::pack

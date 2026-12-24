@@ -37,6 +37,7 @@ endif()
 # The core: all behavior, in C++. Internal; tests at module seams use it.
 add_library(rakit_pack_core OBJECT
     src/core/context.cpp
+    src/core/open_file_table.cpp
     src/core/pack_list.cpp
     src/core/path.cpp
     src/core/source_list.cpp

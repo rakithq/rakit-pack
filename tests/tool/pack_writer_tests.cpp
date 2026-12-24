@@ -2,54 +2,22 @@
 #include "pack_writer.hpp"
 #include "rakit_test.hpp"
 #include "stored_packs.hpp"
+#include "tool_support.hpp"
 
-#include <algorithm>
 #include <cstddef>
 #include <expected>
-#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 
 using rakit::pack::tool::PackOutput;
 using rakit::pack::tool::PackWriter;
+using rakit::test::as_bytes;
+using rakit::test::MemoryOutput;
 using rakit::test::read_packs_file;
 using rakit::test::version_1_files;
 
 namespace {
-
-std::span<const unsigned char> as_bytes(std::string_view text) {
-    return {reinterpret_cast<const unsigned char*>(text.data()), text.size()};
-}
-
-// Keeps a pack in memory. It can fail like a full disk.
-class MemoryOutput final : public PackOutput {
-  public:
-    std::expected<void, std::error_code> append(std::span<const unsigned char> bytes) override {
-        if (writes_left_ == 0) {
-            return std::unexpected(std::make_error_code(std::errc::no_space_on_device));
-        }
-        --writes_left_;
-        bytes_.append(bytes.begin(), bytes.end());
-        return {};
-    }
-    std::expected<void, std::error_code>
-    replace_start(std::span<const unsigned char> bytes) override {
-        if (writes_left_ == 0) {
-            return std::unexpected(std::make_error_code(std::errc::no_space_on_device));
-        }
-        --writes_left_;
-        std::ranges::copy(bytes, bytes_.begin());
-        return {};
-    }
-
-    void fail_after(std::size_t writes) noexcept { writes_left_ = writes; }
-    [[nodiscard]] const std::string& bytes() const noexcept { return bytes_; }
-
-  private:
-    std::string bytes_;
-    std::size_t writes_left_ = 1000;
-};
 
 // Writes the files of the stored pack.
 std::expected<void, std::error_code> write_version_1(PackOutput& output) {

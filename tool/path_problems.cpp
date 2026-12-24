@@ -106,14 +106,17 @@ void find_bad_names(std::span<const std::string> paths, std::vector<Problem>& pr
 }
 
 // Finds the files that differ only in ASCII letters from a file before them,
-// and the folders that differ so from a file.
+// and the folders that differ so from a file, or that are a file too. Only a
+// pack can have the last ones.
 void find_equal_paths(std::span<const std::string> paths, std::vector<Problem>& problems) {
     std::map<std::string, std::string_view> files;
     const auto add_problem = [&problems](std::string_view path, std::string_view other) {
+        // Two files of a pack never have the same path, so one is a folder.
         problems.push_back({
             .path = std::string(path),
-            .reason =
-                "differs from " + std::string(other) + " only in uppercase and lowercase letters",
+            .reason = path == other ? "the name of a file and of a folder"
+                                    : "differs from " + std::string(other) +
+                                          " only in uppercase and lowercase letters",
         });
     };
     for (const std::string& path : paths) {
@@ -136,6 +139,14 @@ void find_equal_paths(std::span<const std::string> paths, std::vector<Problem>& 
 }
 
 } // namespace
+
+std::string problem_text(std::span<const Problem> problems, const std::string& last) {
+    std::string text;
+    for (const Problem& problem : problems) {
+        text += "rakit-pack: " + printable(problem.path) + ": " + printable(problem.reason) + "\n";
+    }
+    return text + "rakit-pack: " + last + "\n";
+}
 
 std::vector<Problem> find_path_problems(std::span<const std::string> paths) {
     std::vector<Problem> problems;

@@ -2,23 +2,20 @@
 
 #include "core/context.hpp"
 #include "core/error.hpp"
-#include "core/host_allocator.hpp"
 #include "folder_scan.hpp"
+#include "pack_file.hpp"
 #include "pack_writer.hpp"
 #include "path_problems.hpp"
 #include "rakit_pack.h"
-#include "rakit_pack_desktop.h"
 #include "temporary_file.hpp"
 #include "text.hpp"
 #include "tool.hpp"
 
 #include <algorithm>
-#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <iterator>
-#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -29,38 +26,11 @@
 namespace rakit::pack::tool {
 namespace {
 
-void* allocate(void* /*user_data*/, std::size_t size, std::size_t alignment,
-               rkpk_memory_tag /*tag*/) noexcept {
-    return ::operator new(size, std::align_val_t(alignment), std::nothrow);
-}
-
-void deallocate(void* /*user_data*/, void* memory, std::size_t /*size*/, std::size_t alignment,
-                rkpk_memory_tag /*tag*/) noexcept {
-    ::operator delete(memory, std::align_val_t(alignment));
-}
-
-std::string_view error_text(Error error) {
-    switch (error) {
-    case Error::out_of_memory:
-        return "not enough memory";
-    case Error::invalid_pack:
-    case Error::unsupported_pack:
-    case Error::checksum:
-        return "the bytes on the disk are wrong";
-    default:
-        return "cannot read the file";
-    }
-}
-
 // The library with one source, on the files of the operating system. The tool
 // reads the folder and the new pack in the same way as a game.
 class Library {
   public:
-    Library()
-        : files_(desktop_files()),
-          context_(HostAllocator(
-                       {.user_data = nullptr, .allocate = &allocate, .deallocate = &deallocate}),
-                   files_) {}
+    Library() : context_(heap_allocator(), desktop_files()) {}
 
     std::expected<void, Error> add_folder(const std::string& place) {
         return without_handle(context_.sources().add_folder(place, 0));
@@ -84,13 +54,6 @@ class Library {
     }
 
   private:
-    static rkpk_file_functions desktop_files() {
-        rkpk_file_functions files{};
-        files.struct_size = sizeof(files);
-        // The only failures are a null pointer and a wrong size.
-        static_cast<void>(rkpk_desktop_files_get_functions(&files));
-        return files;
-    }
     static std::expected<void, Error>
     without_handle(const std::expected<rkpk_source, Error>& source) {
         if (!source) {
@@ -99,7 +62,6 @@ class Library {
         return {};
     }
 
-    rkpk_file_functions files_;
     Context context_;
 };
 
@@ -211,14 +173,6 @@ std::optional<Problem> write_and_replace(const std::string& folder,
     return std::nullopt;
 }
 
-std::string problem_text(std::span<const Problem> problems) {
-    std::string text;
-    for (const Problem& problem : problems) {
-        text += "rakit-pack: " + printable(problem.path) + ": " + printable(problem.reason) + "\n";
-    }
-    return text + "rakit-pack: no pack was made\n";
-}
-
 } // namespace
 
 std::expected<void, Error> check_pack(const std::filesystem::path& place,
@@ -238,13 +192,14 @@ std::expected<void, Error> check_pack(const std::filesystem::path& place,
 }
 
 ToolResult make_pack(const std::string& folder, const std::string& pack) {
+    const std::string nothing = "no pack was made";
     const std::expected<std::string, std::string> place = library_place(folder);
     if (!place) {
         const Problem problem{.path = folder, .reason = place.error()};
         return {
             .exit_code = exit_problem,
             .output = {},
-            .problems = problem_text({&problem, 1}),
+            .problems = problem_text({&problem, 1}, nothing),
         };
     }
     FolderScan scan = scan_folder(to_path(folder), to_path(pack));
@@ -263,12 +218,11 @@ ToolResult make_pack(const std::string& folder, const std::string& pack) {
     }
     if (!scan.problems.empty()) {
         result.exit_code = exit_problem;
-        result.problems = problem_text(scan.problems);
+        result.problems = problem_text(scan.problems, nothing);
         return result;
     }
-    const std::size_t count = scan.files.size();
-    result.output += printable(pack) + ": " + std::to_string(count) +
-                     (count == 1 ? " file, " : " files, ") + std::to_string(size) + " bytes\n";
+    result.output += printable(pack) + ": " + file_count_text(scan.files.size()) + ", " +
+                     std::to_string(size) + " bytes\n";
     return result;
 }
 

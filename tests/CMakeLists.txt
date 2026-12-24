@@ -134,11 +134,38 @@ rakit_add_test(rakit_pack_core_tests
 target_compile_definitions(rakit_pack_core_tests PRIVATE
     RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
 
+# The fuzz test of the pack reader: broken packs from the stored pack, with a
+# fixed seed.
+add_library(rakit_pack_fuzz STATIC fuzz/pack_fuzz.cpp)
+target_include_directories(rakit_pack_fuzz PUBLIC fuzz)
+target_link_libraries(rakit_pack_fuzz PUBLIC rakit_pack_core rakit_pack_test_host)
+rakit_add_test(rakit_pack_fuzz_tests
+    SOURCES fuzz/fuzz_tests.cpp
+    LIBRARIES rakit_pack_fuzz)
+target_compile_definitions(rakit_pack_fuzz_tests PRIVATE
+    RAKIT_TEST_PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
+
+# The libFuzzer program of the same check.
+if(RAKIT_PACK_BUILD_FUZZER)
+    add_executable(rakit_pack_fuzzer fuzz/libfuzzer_main.cpp)
+    target_link_libraries(rakit_pack_fuzzer PRIVATE rakit_pack_fuzz)
+    if(MSVC)
+        target_compile_options(rakit_pack_fuzzer PRIVATE /fsanitize=fuzzer)
+    else()
+        target_compile_options(rakit_pack_fuzzer PRIVATE -fsanitize=fuzzer)
+        target_link_options(rakit_pack_fuzzer PRIVATE -fsanitize=fuzzer)
+    endif()
+endif()
+
 if(RAKIT_PACK_BUILD_TOOL)
     # Module seam: the pack writer. Tool seam: rakit-pack with real folders, its
     # output and its exit codes.
     rakit_add_test(rakit_pack_tool_tests
         SOURCES
+            tool/check_tests.cpp
+            tool/command_line_tests.cpp
+            tool/extract_tests.cpp
+            tool/list_tests.cpp
             tool/make_tests.cpp
             tool/pack_writer_tests.cpp
             tool/path_problems_tests.cpp
@@ -157,7 +184,8 @@ endif()
 
 # These programs take less than a second. Without a limit, a hang on a CI
 # runner shows its test only after 25 minutes.
-set_tests_properties(rakit_pack_capi_tests rakit_pack_core_tests PROPERTIES TIMEOUT 120)
+set_tests_properties(rakit_pack_capi_tests rakit_pack_core_tests rakit_pack_fuzz_tests
+    PROPERTIES TIMEOUT 120)
 if(RAKIT_PACK_BUILD_TOOL)
     set_tests_properties(rakit_pack_tool_tests rakit_pack_tool_program PROPERTIES TIMEOUT 120)
 endif()

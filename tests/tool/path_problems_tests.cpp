@@ -132,3 +132,9 @@ TEST_CASE("path problems find a file and a folder that differ only in ASCII lett
     CHECK(text_of({"X/a.txt", "x"}) ==
           "X: differs from x only in uppercase and lowercase letters\n");
 }
+
+// A folder on a disk cannot have this, but a pack can.
+TEST_CASE("path problems find a file that is also a folder") {
+    CHECK(text_of({"a/b", "a/b/c.txt", "a/b/d.txt"}) ==
+          "a/b: the name of a file and of a folder\n");
+}

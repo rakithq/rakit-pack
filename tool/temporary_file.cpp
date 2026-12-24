@@ -67,6 +67,15 @@ TemporaryFile::create(const std::filesystem::path& folder) {
     return last_error();
 }
 
+std::expected<TemporaryFile, std::error_code>
+TemporaryFile::create_at(const std::filesystem::path& path) {
+    std::FILE* file = open_new(path);
+    if (file == nullptr) {
+        return last_error();
+    }
+    return TemporaryFile(path, file);
+}
+
 TemporaryFile::TemporaryFile(std::filesystem::path path, std::FILE* file)
     : path_(std::move(path)), file_(file) {}
 
@@ -97,6 +106,14 @@ TemporaryFile::replace_start(std::span<const unsigned char> bytes) {
         return last_error();
     }
     return append(bytes);
+}
+
+std::expected<void, std::error_code> TemporaryFile::keep() {
+    if (std::fclose(std::exchange(file_, nullptr)) != 0) {
+        return last_error();
+    }
+    path_.clear();
+    return {};
 }
 
 std::expected<void, std::error_code> TemporaryFile::close() {

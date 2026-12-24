@@ -132,7 +132,8 @@ refuses a pack that is not as this document says.
   have a gap or a rest.
 
 The reader accepts a larger gap between two files than the writer makes. It does
-not look at the bytes between the files: they change no file.
+not look at the bytes between the files: they change no file. The command `check`
+of the tool does.
 
 `rkpk_file_load` compares the checksum of the file that it loads, also for an
 empty file. A wrong one gives `RKPK_ERROR_CHECKSUM` and no bytes. A source with
@@ -182,6 +183,23 @@ ignores it.
 When a game has the old pack open, Windows can refuse to replace it. The tool
 then shows the problem, and the old pack stays. When the name of the pack is a link, the
 link stays, and the pack that it points to is replaced.
+
+## How the tool reads a pack
+
+`rakit-pack list`, `extract` and `check` start with all checks of the library.
+They read only the pack, and never a loose file next to it. They read it in
+parts, so a large file does not need much memory.
+
+`check` then compares the checksum of each file, and looks for bytes between the
+files that are not 0. It shows all damaged files, and the first wrong byte of
+each gap.
+
+`extract` needs a folder that is empty or not there, and it never replaces a
+file. The library reads some paths that `make` refuses, for example `nul.txt`, or
+two paths that differ only in uppercase and lowercase letters. Only another
+program can make such a pack. `extract` then shows all of these paths and writes
+nothing, because Windows would open a device or put two files into one. A file
+with a wrong checksum is not written, but the other files are.
 
 ## Changes of the format
 

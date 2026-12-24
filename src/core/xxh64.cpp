@@ -2,6 +2,7 @@
 
 #include "core/little_endian.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -19,34 +20,10 @@ constexpr std::uint64_t prime_4 = 0x85EBCA77C2B2AE63U;
 constexpr std::uint64_t prime_5 = 0x27D4EB2F165667C5U;
 
 using Lane = std::uint64_t;
-constexpr std::size_t lane_count = 4;
-constexpr std::size_t stripe_size = lane_count * sizeof(Lane);
 
 std::uint64_t round(std::uint64_t accumulator, Lane lane) noexcept {
     constexpr int rotation = 31;
     return std::rotl(accumulator + (lane * prime_2), rotation) * prime_1;
-}
-
-// Step 2 and 3 of the specification: takes all full stripes from the start of
-// `bytes`, which has one at least, and joins the four accumulators.
-std::uint64_t take_stripes(std::span<const unsigned char>& bytes) noexcept {
-    std::array<std::uint64_t, lane_count> accumulators{prime_1 + prime_2, prime_2, 0, 0 - prime_1};
-    while (bytes.size() >= stripe_size) {
-        const unsigned char* lane = bytes.data();
-        for (std::uint64_t& accumulator : accumulators) {
-            accumulator = round(accumulator, read_little_endian<Lane>(lane));
-            lane += sizeof(Lane);
-        }
-        bytes = bytes.subspan(stripe_size);
-    }
-    constexpr std::array<int, lane_count> rotations{1, 7, 12, 18};
-    std::uint64_t joined =
-        std::rotl(accumulators[0], rotations[0]) + std::rotl(accumulators[1], rotations[1]) +
-        std::rotl(accumulators[2], rotations[2]) + std::rotl(accumulators[3], rotations[3]);
-    for (const std::uint64_t accumulator : accumulators) {
-        joined = ((joined ^ round(0, accumulator)) * prime_1) + prime_4;
-    }
-    return joined;
 }
 
 // Step 5: the bytes after the last full stripe.
@@ -86,11 +63,63 @@ std::uint64_t mix(std::uint64_t accumulator) noexcept {
 
 } // namespace
 
+// Step 1 of the specification.
+Xxh64::Xxh64() noexcept : accumulators_{prime_1 + prime_2, prime_2, 0, 0 - prime_1} {}
+
+// Step 2.
+std::span<const unsigned char> Xxh64::take_stripes(std::span<const unsigned char> bytes) noexcept {
+    // A copy: the compiler cannot know that `bytes` are not the members, and
+    // would write them to memory after each round.
+    std::array<std::uint64_t, lane_count> accumulators = accumulators_;
+    while (bytes.size() >= stripe_size) {
+        const unsigned char* lane = bytes.data();
+        for (std::uint64_t& accumulator : accumulators) {
+            accumulator = round(accumulator, read_little_endian<Lane>(lane));
+            lane += sizeof(Lane);
+        }
+        bytes = bytes.subspan(stripe_size);
+    }
+    accumulators_ = accumulators;
+    return bytes;
+}
+
+void Xxh64::add(std::span<const unsigned char> bytes) noexcept {
+    const auto rest_size = static_cast<std::size_t>(size_ % stripe_size);
+    size_ += bytes.size();
+    if (rest_size > 0) {
+        // Fill the stripe that the part before this one started.
+        const std::size_t count = std::min(stripe_size - rest_size, bytes.size());
+        std::ranges::copy(bytes.first(count), rest_.data() + rest_size);
+        bytes = bytes.subspan(count);
+        if (rest_size + count < stripe_size) {
+            return;
+        }
+        take_stripes(rest_);
+    }
+    std::ranges::copy(take_stripes(bytes), rest_.data());
+}
+
+// Steps 3 to 6.
+std::uint64_t Xxh64::value() const noexcept {
+    std::uint64_t accumulator = prime_5;
+    if (size_ >= stripe_size) {
+        constexpr std::array<int, lane_count> rotations{1, 7, 12, 18};
+        accumulator =
+            std::rotl(accumulators_[0], rotations[0]) + std::rotl(accumulators_[1], rotations[1]) +
+            std::rotl(accumulators_[2], rotations[2]) + std::rotl(accumulators_[3], rotations[3]);
+        for (const std::uint64_t lane : accumulators_) {
+            accumulator = ((accumulator ^ round(0, lane)) * prime_1) + prime_4;
+        }
+    }
+    accumulator += size_;
+    const auto rest_size = static_cast<std::size_t>(size_ % stripe_size);
+    return mix(take_rest(accumulator, std::span(rest_).first(rest_size)));
+}
+
 std::uint64_t xxh64(std::span<const unsigned char> bytes) noexcept {
-    const std::uint64_t size = bytes.size();
-    std::uint64_t accumulator = bytes.size() >= stripe_size ? take_stripes(bytes) : prime_5;
-    accumulator += size;
-    return mix(take_rest(accumulator, bytes));
+    Xxh64 checksum;
+    checksum.add(bytes);
+    return checksum.value();
 }
 
 } // namespace rakit::pack

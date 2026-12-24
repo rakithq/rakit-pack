@@ -1,12 +1,16 @@
-# The tool rakit-pack: it makes packs. It uses the operating system and the
+# The tool rakit-pack: it makes, lists, extracts and checks packs. It uses the operating system and the
 # full standard library, so it is not in src/, which has the library only.
 
 # All of the tool but its main(), so that the tests can use it. It has its own
 # copy of the core and of the desktop file functions: the program then needs no
 # shared library of Rakit Pack, and a shared library does not export the core.
 add_library(rakit_pack_tool_parts STATIC
+    check_command.cpp
+    extract_command.cpp
     folder_scan.cpp
+    list_command.cpp
     make_command.cpp
+    pack_file.cpp
     pack_writer.cpp
     path_problems.cpp
     temporary_file.cpp

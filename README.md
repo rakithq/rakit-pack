@@ -12,10 +12,10 @@ folders as sources, and asks for a file by its path. A pack is one file that
 holds many game files. The free command-line tool `rakit-pack` makes the packs.
 
 > **Status: in development.** There is no release yet. Today the library loads
-> files from packs and folders. Loose files that replace files in a pack, reads
-> of a part of a file, file lists and the watch for changed files come next: see
-> the [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each
-> minor version can break the API.
+> files from packs and folders. Reads of a part of a file, file lists and the
+> watch for changed files come next: see the
+> [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each minor
+> version can break the API.
 
 ## Load a file
 
@@ -104,6 +104,40 @@ rkpk_source_add(context, &pack, &source);
 A load compares the checksum of the file, and gives `RKPK_ERROR_CHECKSUM` for a
 damaged one. The bytes of a pack are in
 [docs/pack-format.md](docs/pack-format.md).
+
+## More than one source
+
+The last source that has a file wins. A patch is thus one more pack at the end:
+
+```c
+pack.place = "game/patch.rkpk";
+pack.place_length = strlen(pack.place);
+rkpk_source_add(context, &pack, &source);
+```
+
+A source can have a start path. With `player`, the file `a.txt` in the folder is
+`player/a.txt` for the game, so files of the player cannot replace files of the
+game by accident:
+
+```c
+folder.place = "mods";
+folder.place_length = strlen(folder.place);
+folder.start_path = "player";
+folder.start_path_length = strlen(folder.start_path);
+rkpk_source_add(context, &folder, &source);
+```
+
+A loose file in the folder of a pack wins over the pack. During development, put
+a changed file next to the pack, for example `game/text/hello.txt` next to
+`game/base.rkpk`, and the next load gives it. In a released game, turn this off
+with `pack.flags = RKPK_SOURCE_NO_LOOSE_FILES`. The reasons for this order are in
+[ADR 0009](docs/adr/0009-search-order-with-loose-files-first.md).
+
+The sample shows this with more than one source and `--` before the paths:
+
+```sh
+build/debug/samples/show_file game/base.rkpk game/patch.rkpk -- text/hello.txt
+```
 
 ## The API
 

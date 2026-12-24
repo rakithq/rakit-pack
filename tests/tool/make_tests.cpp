@@ -404,3 +404,18 @@ TEST_CASE("the check of a new pack finds wrong bytes") {
     CHECK(check_pack(native(out.write(u8"missing", good)), missing) ==
           std::unexpected(Error::not_found));
 }
+
+// A user can make the pack in the folder with its files. The check must read the
+// pack, and not the files next to it.
+TEST_CASE("the check of a new pack does not take the loose files next to it") {
+    const TemporaryFolder folder("make_check_loose");
+    std::string pack = read_packs_file("version-1.rkpk");
+    // A byte of "a.txt".
+    pack.at(192) = 'A';
+    write(folder, "base.rkpk", pack);
+    write(folder, "a.txt", "a.txt comes before a/b.txt.\n");
+    const std::vector<std::string> files{"a.txt"};
+
+    CHECK(check_pack(native(folder.path() + "/base.rkpk"), files) ==
+          std::unexpected(Error::checksum));
+}

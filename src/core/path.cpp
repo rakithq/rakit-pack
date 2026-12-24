@@ -42,4 +42,37 @@ std::expected<std::string_view, Error> check_path(std::string_view path) noexcep
     return path;
 }
 
+std::expected<std::string_view, Error> check_start_path(std::string_view start_path) noexcept {
+    // First the length, with the two free slashes: with a wrong one from the
+    // host, a look at the end of the text would be outside its memory.
+    if (start_path.size() > std::size_t{RKPK_MAX_PATH_LENGTH} + 2) {
+        return std::unexpected(Error::invalid_path);
+    }
+    if (start_path.empty() || start_path == "/") {
+        return std::string_view();
+    }
+    if (start_path.ends_with('/')) {
+        start_path.remove_suffix(1);
+    }
+    return check_path(start_path);
+}
+
+std::expected<std::string_view, Error> remove_start_path(std::string_view path,
+                                                         std::string_view start_path) noexcept {
+    if (start_path.empty()) {
+        return path;
+    }
+    if (!path.starts_with(start_path)) {
+        return std::unexpected(Error::not_found);
+    }
+    path.remove_prefix(start_path.size());
+    // The start path can end inside a part: "player" and "player2/a.txt".
+    if (!path.starts_with('/')) {
+        return std::unexpected(Error::not_found);
+    }
+    // A path has no "/" at its end, so the rest is never empty.
+    path.remove_prefix(1);
+    return path;
+}
+
 } // namespace rakit::pack

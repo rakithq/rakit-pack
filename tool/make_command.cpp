@@ -33,10 +33,14 @@ class Library {
     Library() : context_(heap_allocator(), desktop_files()) {}
 
     std::expected<void, Error> add_folder(const std::string& place) {
-        return without_handle(context_.sources().add_folder(place, 0));
+        return without_handle(
+            context_.sources().add_folder({.place = place, .start_path = {}, .flags = 0}));
     }
     std::expected<void, Error> add_pack(const std::string& place) {
-        return without_handle(context_.sources().add_pack(place, 0, context_.files()));
+        // The tool wants the files of the pack, not the ones next to it.
+        return without_handle(context_.sources().add_pack(
+            {.place = place, .start_path = {}, .flags = RKPK_SOURCE_NO_LOOSE_FILES},
+            context_.files()));
     }
 
     // Loads the file at `path`, and gives its bytes to `use` before it releases

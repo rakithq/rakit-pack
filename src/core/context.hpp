@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <expected>
+#include <span>
 #include <string_view>
 
 namespace rakit::pack {
@@ -40,10 +41,14 @@ class Context {
     void release(const LoadedFile& file) const noexcept;
 
   private:
-    // Load the file at `path`, which passed check_path(), from one source. They
-    // give Error::not_found when the source does not have it.
+    // Load the file at `path`, which passed check_path() and has no start path.
+    // They give Error::not_found when the file is not there. `later_sources` are
+    // the sources that the search tried before `source`.
     [[nodiscard]] std::expected<LoadedFile, Error>
-    load_from_folder(const Source& source, std::string_view path) const noexcept;
+    load_from_source(const Source& source, std::span<const Source> later_sources,
+                     std::string_view path) const noexcept;
+    [[nodiscard]] std::expected<LoadedFile, Error>
+    load_loose_file(std::string_view folder, std::string_view path) const noexcept;
     [[nodiscard]] std::expected<LoadedFile, Error>
     load_from_pack(const Source& source, std::string_view path) const noexcept;
 

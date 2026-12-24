@@ -132,7 +132,8 @@ Listed list_files(const std::string& bytes) {
 }
 
 // Adds the pack and loads all of its files through the C API, which must agree
-// with the list.
+// with the list. A pack can have a file with the name of the pack itself, so
+// without RKPK_SOURCE_NO_LOOSE_FILES the pack is its own loose file.
 bool load_files(const std::string& bytes, const Listed& listed, rkpk_source_flags flags) {
     TestHost host;
     host.files.add(std::string(place), bytes);
@@ -164,8 +165,8 @@ bool load_files(const std::string& bytes, const Listed& listed, rkpk_source_flag
 
 bool check_once(const std::string& bytes) {
     const Listed listed = list_files(bytes);
-    return listed.passed && load_files(bytes, listed, 0) &&
-           load_files(bytes, listed, RKPK_SOURCE_NO_CHECKSUM);
+    return listed.passed && load_files(bytes, listed, RKPK_SOURCE_NO_LOOSE_FILES) &&
+           load_files(bytes, listed, RKPK_SOURCE_NO_LOOSE_FILES | RKPK_SOURCE_NO_CHECKSUM);
 }
 
 } // namespace

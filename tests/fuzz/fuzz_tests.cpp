@@ -3,6 +3,7 @@
 // job, with the sanitizers in the sanitizer jobs. The libFuzzer program
 // (libfuzzer_main.cpp) runs the same check for longer.
 #include "editable_pack.hpp"
+#include "made_pack.hpp"
 #include "pack_fuzz.hpp"
 #include "rakit_test.hpp"
 #include "stored_packs.hpp"
@@ -16,6 +17,7 @@
 
 using rakit::test::check_pack_bytes;
 using rakit::test::EditablePack;
+using rakit::test::make_pack;
 using rakit::test::read_packs_file;
 using rakit::test::repair_pack;
 
@@ -106,6 +108,12 @@ TEST_CASE("fuzz: the stored pack and short files pass") {
     CHECK(check_pack_bytes(""));
     CHECK(check_pack_bytes("RKPK"));
     CHECK(check_pack_bytes(std::string(64, '\0')));
+}
+
+// The check gives the pack this name. The load must give the file in the pack,
+// and not the pack as a loose file.
+TEST_CASE("fuzz: a pack with a file that has the name of the pack passes") {
+    CHECK(check_pack_bytes(make_pack({{"test.rkpk", "text"}})));
 }
 
 // Without this, the two checksums stop almost each change, and the fuzz test

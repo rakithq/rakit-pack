@@ -115,6 +115,7 @@ rakit_add_test(rakit_pack_capi_tests
         capi/context_tests.cpp
         capi/load_tests.cpp
         capi/pack_tests.cpp
+        capi/search_tests.cpp
         capi/source_tests.cpp
         capi/version_tests.cpp
     LIBRARIES rakit_pack_core rakit_pack_test_host rakit_test_new_counter)
@@ -191,7 +192,8 @@ if(RAKIT_PACK_BUILD_TOOL)
 endif()
 
 # The desktop part with real files, and the desktop family files with real files
-# and fake file states (the desktop helpers ADR in docs/adr).
+# and fake file states (the desktop helpers ADR in docs/adr). To make packs, the
+# tests take the checksum and the byte order from the core.
 find_package(Threads REQUIRED)
 rakit_add_test(rakit_pack_desktop_tests
     SOURCES
@@ -201,6 +203,7 @@ rakit_add_test(rakit_pack_desktop_tests
     LIBRARIES
         rakit::pack_desktop
         rakit_pack_desktop_family
+        rakit_pack_core
         rakit_pack_test_host
         Threads::Threads)
 

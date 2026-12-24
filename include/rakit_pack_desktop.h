@@ -43,16 +43,17 @@ extern "C" {
  * contexts and threads can use them at the same time.
  *
  * - An open gives RKPK_ERROR_NOT_FOUND when there is no file at the place,
- *   when a folder is there, and when the place has a name that the operating
- *   system cannot have.
+ *   when a folder is there, and when the place has a name that a file of the
+ *   operating system cannot have, for example the device name `nul` on Windows.
  * - On Windows, an open gives RKPK_ERROR_NOT_FOUND for a place of more than
  *   259 characters, also when the file is there. An absolute place that starts
  *   with `\\?\` has no such limit, for example `\\?\C:\game\data`. There is also
  *   no limit when long paths are on in the manifest of the program and in the
  *   system.
  * - It gives RKPK_ERROR_FILE_READ when the program cannot open the file, for
- *   example with no permission, for a device or a pipe, and for a place with a
- *   zero byte or, on Windows, a place that is not valid UTF-8.
+ *   example with no permission, for a device or a pipe on Linux and macOS, and
+ *   for a place with a zero byte or, on Windows, a place that is not valid
+ *   UTF-8.
  * - An open needs memory for the place, from the C heap, and gives it back
  *   before it returns.
  * - Another program can write, rename or delete a file while it is open.

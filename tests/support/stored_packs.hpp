@@ -2,22 +2,34 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <iterator>
 #include <string>
 #include <string_view>
 
 namespace rakit::test {
 
+// Reads all bytes of a file. A file that is not there gives no bytes. The
+// string takes no stream iterators: GCC 14 warns about a null pointer in them.
+inline std::string read_file(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::string bytes;
+    std::array<char, 4096> part{};
+    while (file) {
+        file.read(part.data(), part.size());
+        bytes.append(part.data(), static_cast<std::size_t>(file.gcount()));
+    }
+    return bytes;
+}
+
 // Reads all bytes of a file in tests/packs. The name is UTF-8. A file that is
 // not there gives no bytes.
 inline std::string read_packs_file(std::string_view name) {
     const std::filesystem::path folder(RAKIT_TEST_PACKS_DIR);
-    std::ifstream file(folder / std::u8string(name.begin(), name.end()), std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    return read_file(folder / std::u8string(name.begin(), name.end()));
 }
 
 // A file of version-1.rkpk.

@@ -15,7 +15,6 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <iterator>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -34,6 +33,7 @@ using rakit::pack::HostFile;
 using rakit::pack::tool::check_pack;
 using rakit::pack::tool::run_tool;
 using rakit::pack::tool::ToolResult;
+using rakit::test::read_file;
 using rakit::test::read_packs_file;
 using rakit::test::TemporaryFolder;
 
@@ -52,8 +52,7 @@ void write(const TemporaryFolder& folder, std::string_view path, std::string_vie
 }
 
 std::string read(const std::string& path) {
-    std::ifstream file(native(path), std::ios::binary);
-    return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    return read_file(native(path));
 }
 
 // The names of all files and folders in `folder`, in byte order, with a space

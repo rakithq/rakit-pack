@@ -89,30 +89,53 @@ endif()
 
 # The library gets no memory from the heap (docs/c-api-rules.md, rule 7.2),
 # and a self-test shows that the check finds heap calls.
-rakit_add_heap_check(rakit_pack_heap_check TARGETS rakit_pack)
+rakit_add_heap_check(rakit_pack_heap_check TARGETS rakit_pack rakit_pack_core)
 add_library(rakit_heap_check_fixture OBJECT support/heap_check_fixture.cpp)
 rakit_add_heap_check(rakit_heap_check_self_test TARGETS rakit_heap_check_fixture
     EXPECT_HEAP_CALLS)
 
+# Headless test host: the host side of the C API (counting allocator and file
+# functions with files in memory).
+add_library(rakit_pack_test_host STATIC support/test_host.cpp)
+target_include_directories(rakit_pack_test_host PUBLIC support)
+target_link_libraries(rakit_pack_test_host PUBLIC rakit::pack)
+
 # Main seam: the public C API, used the way a host uses it.
 rakit_add_test(rakit_pack_capi_tests
-    SOURCES capi/build_options_tests.cpp capi/version_tests.cpp
-    LIBRARIES rakit::pack rakit_test_new_counter)
+    SOURCES
+        capi/build_options_tests.cpp
+        capi/context_tests.cpp
+        capi/load_tests.cpp
+        capi/source_tests.cpp
+        capi/version_tests.cpp
+    LIBRARIES rakit_pack_test_host rakit_test_new_counter)
 # The bits that rkpk_get_build_options() must give for the CMake options of
 # this build. Rakit Pack has no build options.
 target_compile_definitions(rakit_pack_capi_tests PRIVATE RAKIT_TEST_BUILD_OPTIONS=0U)
 
-# The desktop family files, with real files and fake file states
-# (the desktop helpers ADR in docs/adr).
-rakit_add_test(rakit_pack_desktop_tests
-    SOURCES desktop/file_system_tests.cpp desktop/watch_list_tests.cpp
-    LIBRARIES rakit_pack_desktop)
-target_include_directories(rakit_pack_desktop_tests PRIVATE ${PROJECT_SOURCE_DIR}/src)
+# Module seam: the path rules.
+rakit_add_test(rakit_pack_core_tests
+    SOURCES core/path_tests.cpp
+    LIBRARIES rakit_pack_core)
 
-# A C program that uses the C API. It checks that the header is valid C11 and
-# that a C host can link the library.
+# The desktop part with real files, and the desktop family files with real files
+# and fake file states (the desktop helpers ADR in docs/adr).
+find_package(Threads REQUIRED)
+rakit_add_test(rakit_pack_desktop_tests
+    SOURCES
+        desktop/file_system_tests.cpp
+        desktop/files_tests.cpp
+        desktop/watch_list_tests.cpp
+    LIBRARIES
+        rakit::pack_desktop
+        rakit_pack_desktop_family
+        rakit_pack_test_host
+        Threads::Threads)
+
+# A C program that uses the C API. It checks that the headers are valid C11 and
+# that a C host can link the libraries.
 add_executable(rakit_pack_c_host capi/c_host.c)
-target_link_libraries(rakit_pack_c_host PRIVATE rakit::pack)
+target_link_libraries(rakit_pack_c_host PRIVATE rakit::pack rakit::pack_desktop)
 set_target_properties(rakit_pack_c_host PROPERTIES LINKER_LANGUAGE CXX)
 add_test(NAME rakit_pack_c_host COMMAND rakit_pack_c_host)
 

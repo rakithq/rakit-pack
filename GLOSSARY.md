@@ -1,0 +1,55 @@
+# Rakit Pack
+
+Rakit Pack gives a game the bytes of its files by their paths. The files come from packs and folders, and the game code does not know from which one.
+
+## Language
+
+### Files and packs
+
+**Pack**:
+One file that holds many game files, with a file list. Its name usually ends with `.rkpk`. The tool makes it from a folder.
+_Avoid_: Archive, bundle, PAK, container
+
+**Loose file**:
+A normal file in a folder on the disk, which is not in a pack. Developers change loose files during development.
+_Avoid_: Raw file, override
+
+**File list**:
+The part of a pack that says which files are in it: their paths, positions, sizes and checksums, in the order of the paths.
+_Avoid_: Directory, index, table of contents
+
+**Patch pack**:
+A pack that the game adds after the other packs, so that its files replace files of the same path. It is a normal pack.
+_Avoid_: Update pack, delta, mod
+
+### Sources
+
+**Source**:
+A pack or a folder that the game added to a context. The library searches it for files.
+_Avoid_: Mount, archive, provider
+
+**Source list**:
+The sources of a context, in the order in which the game added them. The last source that has a file wins.
+_Avoid_: Search path, mount table
+
+**Path**:
+The name of a file in the sources, for example `sound/step.wav`. It is the same on all systems and follows the path rules.
+_Avoid_: Filename, URL, key
+
+**Start path**:
+A path that all files of a source get in front of their own path, for example `player/`. Files of the source are only below it.
+_Avoid_: Mount point, prefix, root
+
+**Place**:
+Where a pack, a folder or a loose file is, as the host file functions understand it, for example `game/base.rkpk`. The path rules do not apply to it.
+_Avoid_: Location, real path, native path
+
+### Around the library
+
+**Host**:
+The game or the engine that uses the library. It gives the allocator and the file functions.
+_Avoid_: Client, user, application
+
+**Watch**:
+The optional desktop part that reports the paths of loose files that changed, so that the game can load them again.
+_Avoid_: File monitor, hot reload

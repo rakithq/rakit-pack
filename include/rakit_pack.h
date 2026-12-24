@@ -91,6 +91,306 @@ RKPK_API uint32_t rkpk_get_version(void);
  */
 RKPK_API uint32_t rkpk_get_build_options(void);
 
+/* ------------------------------------------------------------------------
+ * Results
+ * ------------------------------------------------------------------------ */
+
+/** @brief The result of a function that can fail. RKPK_OK is zero. */
+typedef int32_t rkpk_result;
+enum {
+    /** @brief The function did its work. */
+    RKPK_OK = 0,
+    /** @brief An argument is null or has a value that the function cannot use. */
+    RKPK_ERROR_INVALID_ARGUMENT = 1,
+    /**
+     * @brief The struct_size field of a struct is outside the range that the
+     * library knows.
+     */
+    RKPK_ERROR_INVALID_STRUCT_SIZE = 2,
+    /** @brief The version in a description cannot work with this library. */
+    RKPK_ERROR_VERSION_MISMATCH = 3,
+    /**
+     * @brief The host allocator returned null, or the file functions had no
+     * memory.
+     */
+    RKPK_ERROR_OUT_OF_MEMORY = 4,
+    /** @brief A path breaks the path rules (see rkpk_file_load). */
+    RKPK_ERROR_INVALID_PATH = 5,
+    /** @brief No source has a file at the path. */
+    RKPK_ERROR_NOT_FOUND = 6,
+    /**
+     * @brief A file is there, but the file functions cannot open or read it,
+     * for example because the program has no permission.
+     */
+    RKPK_ERROR_FILE_READ = 7,
+    /**
+     * @brief A handle names nothing, for example a source that the host
+     * removed. The function changes nothing.
+     */
+    RKPK_ERROR_INVALID_HANDLE = 8
+};
+
+/* ------------------------------------------------------------------------
+ * Memory
+ * ------------------------------------------------------------------------ */
+
+/** @brief Tells the host what an allocation is for. */
+typedef uint32_t rkpk_memory_tag;
+enum {
+    /** @brief The context object. */
+    RKPK_MEMORY_TAG_CONTEXT = 0,
+    /** @brief The source list, with the places of the sources. */
+    RKPK_MEMORY_TAG_SOURCE = 1,
+    /**
+     * @brief The bytes of a loaded file. The host gives them back with
+     * rkpk_file_release.
+     */
+    RKPK_MEMORY_TAG_FILE = 2
+};
+
+/**
+ * @brief The host allocator. The library gets all of its memory from it.
+ *
+ * This struct is frozen: it never changes, so it has no struct_size.
+ */
+typedef struct rkpk_allocator {
+    /** @brief A value that the library gives back to each callback. */
+    void* user_data;
+    /**
+     * @brief Gives a block of at least `size` bytes, aligned to `alignment`
+     * (a power of two), or null when there is no memory. A block without that
+     * alignment gives RKPK_ERROR_INVALID_ARGUMENT from the call that needed
+     * it.
+     */
+    void* (*allocate)(void* user_data, size_t size, size_t alignment, rkpk_memory_tag tag);
+    /**
+     * @brief Releases a block from `allocate`. The library gives the same
+     * size, alignment and tag as for `allocate`.
+     */
+    void (*deallocate)(void* user_data, void* memory, size_t size, size_t alignment,
+                       rkpk_memory_tag tag);
+} rkpk_allocator;
+
+/* ------------------------------------------------------------------------
+ * Host file functions
+ * ------------------------------------------------------------------------ */
+
+/**
+ * @brief The host file functions. The library opens and reads all files
+ * through them, so that it works on each platform. rakit_pack_desktop.h has
+ * ready-made functions for the desktop.
+ *
+ * A place tells these functions where a file is, for example
+ * `game/data/a.txt`. For a file in a folder source, it is the place of the
+ * source, a `/` and the path of the file in the folder. The library puts no
+ * `/` there when the place of the source ends with `/` or `\`.
+ *
+ * The library calls these functions only during a call of the host, on the
+ * thread of that call. They must not call functions of the same context.
+ */
+typedef struct rkpk_file_functions {
+    /** @brief The size of this struct in the host: sizeof(rkpk_file_functions). */
+    uint32_t struct_size;
+    /** @brief A value that the library gives back to each callback. */
+    void* user_data;
+    /**
+     * @brief Opens the file at `place` (UTF-8, `place_length` bytes, with no
+     * terminating zero) for reads. Gives a value of the host for the open
+     * file, which can be null, and the size of the file in bytes.
+     *
+     * Returns RKPK_OK, or:
+     * - RKPK_ERROR_NOT_FOUND when there is no file at the place, also when a
+     *   folder is there. The search then goes on to the next source.
+     * - RKPK_ERROR_OUT_OF_MEMORY when the host has no memory.
+     * - RKPK_ERROR_FILE_READ when a file is there but does not open. Each
+     *   other value counts as this one.
+     *
+     * The library calls `close` only for a file that did open.
+     */
+    rkpk_result (*open)(void* user_data, const char* place, size_t place_length, void** out_file,
+                        uint64_t* out_size);
+    /**
+     * @brief Reads `size` bytes at `position` of an open file into `buffer`,
+     * and gives the number of bytes. The number is smaller than `size` only
+     * at the end of the file.
+     *
+     * More than one thread can read from the same open file at the same time,
+     * so a file has no shared read position.
+     *
+     * Returns RKPK_OK, or the values of `open` for a failure.
+     * RKPK_ERROR_NOT_FOUND counts as RKPK_ERROR_FILE_READ here.
+     */
+    rkpk_result (*read)(void* user_data, void* file, uint64_t position, void* buffer, size_t size,
+                        size_t* out_size);
+    /** @brief Closes a file from `open`. */
+    void (*close)(void* user_data, void* file);
+} rkpk_file_functions;
+
+/* ------------------------------------------------------------------------
+ * Context
+ * ------------------------------------------------------------------------ */
+
+/**
+ * @brief A source list with its settings. The library has no other state, so
+ * a host can make more than one context.
+ *
+ * One thread uses a context at a time.
+ */
+typedef struct rkpk_context rkpk_context;
+
+/** @brief The settings of a new context. Set all bytes to zero first. */
+typedef struct rkpk_context_desc {
+    /** @brief The size of this struct in the host: sizeof(rkpk_context_desc). */
+    uint32_t struct_size;
+    /** @brief The version of the header in the host: RKPK_VERSION. */
+    uint32_t version;
+    /** @brief The host allocator. Both functions are necessary. */
+    rkpk_allocator allocator;
+    /**
+     * @brief The host file functions. All functions are necessary. The
+     * library copies the struct.
+     */
+    const rkpk_file_functions* files;
+} rkpk_context_desc;
+
+/**
+ * @brief Makes a context with no sources.
+ *
+ * @param desc The settings.
+ * @param out_context Gets the new context on success, and null on failure.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT,
+ * RKPK_ERROR_INVALID_STRUCT_SIZE (also for desc->files),
+ * RKPK_ERROR_VERSION_MISMATCH or RKPK_ERROR_OUT_OF_MEMORY.
+ */
+RKPK_API rkpk_result rkpk_context_create(const rkpk_context_desc* desc, rkpk_context** out_context);
+
+/**
+ * @brief Destroys a context with its source list.
+ *
+ * Release all loaded files first: the context has the allocator that takes
+ * their memory back.
+ *
+ * @param context The context, or null. A null context does nothing.
+ * @return RKPK_OK.
+ */
+RKPK_API rkpk_result rkpk_context_destroy(rkpk_context* context);
+
+/* ------------------------------------------------------------------------
+ * Sources
+ * ------------------------------------------------------------------------ */
+
+/** @brief The largest length of a place in a description, in bytes. */
+#define RKPK_MAX_PLACE_LENGTH 4096
+
+/**
+ * @brief Names one source of a context. 0 is never a handle. A context never
+ * uses a handle again, so the handle of a source that the host removed gives
+ * RKPK_ERROR_INVALID_HANDLE.
+ */
+typedef uint64_t rkpk_source;
+
+/** @brief What a source is. */
+typedef uint32_t rkpk_source_kind;
+enum {
+    /** @brief A folder with files. */
+    RKPK_SOURCE_KIND_FOLDER = 1
+};
+
+/** @brief The description of a source. Set all bytes to zero first. */
+typedef struct rkpk_source_desc {
+    /** @brief The size of this struct in the host: sizeof(rkpk_source_desc). */
+    uint32_t struct_size;
+    /** @brief RKPK_SOURCE_KIND_FOLDER. */
+    rkpk_source_kind kind;
+    /**
+     * @brief The place of the source, for the host file functions, for example
+     * `game/data`. It has 1 to RKPK_MAX_PLACE_LENGTH bytes, with no
+     * terminating zero. The path rules do not apply to it. The library copies
+     * the text.
+     */
+    const char* place;
+    /** @brief The length of `place` in bytes. */
+    size_t place_length;
+} rkpk_source_desc;
+
+/**
+ * @brief Adds a source at the end of the source list. The last source that
+ * has a file wins.
+ *
+ * The function does not check that a folder exists: a folder that is not
+ * there has no files.
+ *
+ * @param context The context.
+ * @param desc The description of the source.
+ * @param out_source Gets the handle of the new source on success, and 0 on
+ * failure.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT (also for a place with a
+ * wrong length), RKPK_ERROR_INVALID_STRUCT_SIZE or RKPK_ERROR_OUT_OF_MEMORY.
+ */
+RKPK_API rkpk_result rkpk_source_add(rkpk_context* context, const rkpk_source_desc* desc,
+                                     rkpk_source* out_source);
+
+/**
+ * @brief Removes a source from the source list. The bytes of files that the
+ * host loaded from it stay valid.
+ *
+ * @param context The context.
+ * @param source The handle of the source.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT or
+ * RKPK_ERROR_INVALID_HANDLE.
+ */
+RKPK_API rkpk_result rkpk_source_remove(rkpk_context* context, rkpk_source source);
+
+/* ------------------------------------------------------------------------
+ * Files
+ * ------------------------------------------------------------------------ */
+
+/** @brief The largest length of a path, in bytes, without a `/` at its start. */
+#define RKPK_MAX_PATH_LENGTH 1024
+
+/** @brief The alignment of the bytes of a loaded file. */
+#define RKPK_FILE_ALIGNMENT 64
+
+/**
+ * @brief Loads all bytes of a file.
+ *
+ * The path rules: a path is UTF-8 and has `/` between its parts, for example
+ * `sound/step.wav`. A `/` at the start changes nothing. After it, the path has
+ * 1 to RKPK_MAX_PATH_LENGTH bytes. An empty part, `.`, `..`, `\`, `:`, a zero
+ * byte and text that is not valid UTF-8 give RKPK_ERROR_INVALID_PATH. Thus a
+ * path cannot name a file outside its source, but a link in a folder can go
+ * there. Uppercase and lowercase letters are different, but in a folder the
+ * file functions decide: Windows finds a file with other letters too.
+ *
+ * The bytes come from the host allocator in one allocation, aligned to
+ * RKPK_FILE_ALIGNMENT. The host gives them back with rkpk_file_release. The
+ * search for the file makes no allocation, but it uses about 5 KiB of the
+ * stack.
+ *
+ * @param context The context.
+ * @param path The path (UTF-8, `path_length` bytes, with no terminating
+ * zero).
+ * @param path_length The length of `path` in bytes.
+ * @param out_data Gets the bytes on success. Gets null for an empty file and
+ * on failure.
+ * @param out_size Gets the number of bytes on success, and 0 on failure.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT, RKPK_ERROR_INVALID_PATH,
+ * RKPK_ERROR_NOT_FOUND, RKPK_ERROR_FILE_READ (also when the file became
+ * smaller during the load) or RKPK_ERROR_OUT_OF_MEMORY.
+ */
+RKPK_API rkpk_result rkpk_file_load(rkpk_context* context, const char* path, size_t path_length,
+                                    const void** out_data, size_t* out_size);
+
+/**
+ * @brief Gives the memory of a loaded file back to the host allocator.
+ *
+ * @param context The context that loaded the file.
+ * @param data The bytes from rkpk_file_load, or null. Null does nothing.
+ * @param size The size from the same rkpk_file_load.
+ * @return RKPK_OK, or RKPK_ERROR_INVALID_ARGUMENT.
+ */
+RKPK_API rkpk_result rkpk_file_release(rkpk_context* context, const void* data, size_t size);
+
 #ifdef __cplusplus
 }
 #endif

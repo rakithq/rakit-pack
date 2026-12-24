@@ -11,10 +11,59 @@ Rakit Pack is a C++23 library with a stable C API. The game adds packs and
 folders as sources, and asks for a file by its path. A pack is one file that
 holds many game files. A free command-line tool will make the packs.
 
-> **Status: in development.** There is no release yet, and the library cannot
-> load files yet. Today it has only the version and build option functions,
-> the build files and the tests. Before 1.0, each minor version can break the
-> API.
+> **Status: in development.** There is no release yet. Today the library loads
+> files from folders. Packs, reads of a part of a file, file lists and the
+> watch for changed files come next: see the
+> [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each
+> minor version can break the API.
+
+## Load a file
+
+```c
+/* The file functions for Windows, Linux and macOS. */
+rkpk_file_functions files = {0};
+files.struct_size = sizeof(files);
+rkpk_desktop_files_get_functions(&files);
+
+rkpk_context_desc desc = {0};
+desc.struct_size = sizeof(desc);
+desc.version = RKPK_VERSION;
+desc.allocator = my_allocator; /* the library gets all memory from it */
+desc.files = &files;
+rkpk_context* context = NULL;
+rkpk_context_create(&desc, &context);
+
+rkpk_source_desc folder = {0};
+folder.struct_size = sizeof(folder);
+folder.kind = RKPK_SOURCE_KIND_FOLDER;
+folder.place = "game/data";
+folder.place_length = strlen(folder.place);
+rkpk_source source = 0;
+rkpk_source_add(context, &folder, &source);
+
+const void* data = NULL;
+size_t size = 0;
+if (rkpk_file_load(context, "text/hello.txt", 14, &data, &size) == RKPK_OK) {
+    /* use the bytes */
+    rkpk_file_release(context, data, size);
+}
+rkpk_context_destroy(context);
+```
+
+Each function gives a result code, and a missing file (`RKPK_ERROR_NOT_FOUND`)
+is not the same as a file that cannot be read (`RKPK_ERROR_FILE_READ`). The
+full program, with an allocator, is
+[samples/show_file/main.c](samples/show_file/main.c):
+
+```sh
+build/debug/samples/show_file samples/show_file/data text/hello.txt
+```
+
+The API is in [include/rakit_pack.h](include/rakit_pack.h), and the file
+functions for the desktop are in
+[include/rakit_pack_desktop.h](include/rakit_pack_desktop.h). An engine can
+give its own file functions. The words of the API are in
+[GLOSSARY.md](GLOSSARY.md).
 
 ## Build
 

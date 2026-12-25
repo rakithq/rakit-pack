@@ -13,8 +13,10 @@ it into your game and change it as you need.
 ## What you need
 
 - The tools of [Getting started](getting-started.md#what-you-need).
-- SDL3 3.2 or later, for the window, the audio device and the threads. An engine
-  with its own ones replaces the SDL3 calls.
+- SDL3 3.4 or later, for the window, the audio device and the threads. An engine
+  with its own ones replaces the SDL3 calls. For Windows, get the file
+  `SDL3-devel-<version>-VC.zip` from the
+  [releases of SDL](https://github.com/libsdl-org/SDL/releases), and extract it.
 - A GPU driver with OpenGL 3.3, on Windows or Linux.
 - An audio device. The program of this page stops when there is none. The sample goes
   on with no sound.
@@ -52,7 +54,7 @@ Copy these files from the folder
 cmake_minimum_required(VERSION 3.28)
 project(my_screen LANGUAGES C CXX)
 
-find_package(SDL3 3.2 REQUIRED CONFIG COMPONENTS SDL3)
+find_package(SDL3 3.4 REQUIRED CONFIG COMPONENTS SDL3)
 
 include(FetchContent)
 set(RAKIT_PACK_BUILD_TOOL ON)
@@ -98,8 +100,6 @@ add_custom_command(
     VERBATIM)
 add_custom_target(game_pack ALL DEPENDS "${game_pack}")
 ```
-
-Set `SDL3_DIR` or `SDL3_ROOT` when CMake cannot find SDL3.
 
 **data/ui/menu.html**
 
@@ -341,14 +341,25 @@ int main(int argc, char** argv) {
 }
 ```
 
-Build and run it. On Windows, use a developer prompt of Visual Studio, and write
-`build\my_screen` in place of `build/my_screen`:
+Build and run it:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 build/my_screen
 ```
+
+On Windows, use the "x64 Native Tools Command Prompt for VS", and tell CMake where SDL3
+is. Write the path of the extracted folder in place of `C:/SDL3-3.4.20`:
+
+```bat
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL3_DIR=C:/SDL3-3.4.20/cmake
+cmake --build build
+build\my_screen
+```
+
+On Linux, set `SDL3_DIR` in the same way when CMake cannot find SDL3. It is the folder
+with the file `SDL3Config.cmake`.
 
 A window shows the title, and the music plays. While the program runs, make the folder
 `build/data/ui`, copy `data/ui/menu.css` into it, change the color of `h1` in the copy,

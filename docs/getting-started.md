@@ -214,8 +214,14 @@ int main(void) {
 }
 ```
 
-Build the project, and run the program in the folder `build`. On Windows, use a
-developer prompt of Visual Studio, and write `my_game` in place of `./my_game`:
+On Windows, run all commands of this page in the "x64 Native Tools Command Prompt for
+VS". The normal "Developer Command Prompt for VS" makes a 32-bit build. The commands
+are for a shell with `/` in the names of programs. In the command prompt, write
+`my_game` in place of `./my_game`, and `\` in place of `/` in the names of programs,
+for example `_deps\rakit_pack-build\tool\rakit-pack`. In PowerShell, write
+`.\my_game`.
+
+Build the project, and run the program in the folder `build`:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -258,8 +264,7 @@ them.
 ## Look into a pack
 
 The build made the pack with the tool. The tool can also show the files of a pack
-and check it. Go on in the folder `build`. On Windows, write the first name with
-`\` between its parts:
+and check it. Go on in the folder `build`:
 
 ```console
 $ _deps/rakit_pack-build/tool/rakit-pack list game/base.rkpk
@@ -269,6 +274,9 @@ game/base.rkpk: 2 files, 50 bytes (the pack has 316 bytes)
 $ _deps/rakit_pack-build/tool/rakit-pack check game/base.rkpk
 game/base.rkpk: 2 files, no damage
 ```
+
+When an editor saves the texts with Windows line ends, `list` shows 27, 25 and 52
+bytes.
 
 - `make` takes all files below a folder. It ignores and shows names that start
   with a dot, names that end with `.rkpk`, and links to folders.
@@ -312,6 +320,9 @@ _deps/rakit_pack-build/tool/rakit-pack make ../patch game/patch.rkpk
 cmake --build .
 ./my_game
 ```
+
+The tool shows `game/patch.rkpk: 1 file, 190 bytes`, and the program shows the new
+text:
 
 ```text
 text/hello.txt: Hello from the patch.
@@ -462,7 +473,8 @@ static void show_changed_file(void* user_data, const char* path, size_t path_len
     show_file(user_data, path, path_length);
 }
 
-/* Stands for the frames of a game: 60 seconds with a poll in each frame. */
+/* Stands for the frames of a game, with a poll in each frame. This takes about a minute,
+ * and longer on Windows, because Sleep often waits longer. */
 static void run_frames(rkpk_desktop_watch* watch, rkpk_context* context) {
     for (int frame = 0; frame < 60 * 60; ++frame) {
         rkpk_desktop_watch_poll(watch, show_changed_file, context);

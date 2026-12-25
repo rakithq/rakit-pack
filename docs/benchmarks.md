@@ -10,6 +10,9 @@ cmake --build build/release --target rakit_pack_benchmarks
 build/release/benchmarks/rakit_pack_benchmarks
 ```
 
+On Windows, use the "x64 Native Tools Command Prompt for VS", and write `\` in place of
+`/` in the path of the program.
+
 Each benchmark prints one JSON line with its name (`benchmark`), the number
 of samples, the median, the 99th percentile (p99) and the minimum time in
 milliseconds, the allocations of the library in all timed samples, and the
@@ -73,6 +76,6 @@ with no release the job only runs the benchmarks. A benchmark that was renamed
 or removed after the last release fails the job until the next release.
 
 `plain_read_1_mb` uses no code of the library, so a failure of this benchmark only is
-noise of the runner. Shared runners are noisy, so the two jobs are not required checks. Check the
-absolute targets on one reference machine, and write the machine and the
-numbers in this file.
+noise of the runner. Shared runners are noisy, so the two jobs are not required
+checks. Check the absolute targets on one reference machine, and write the machine and
+the numbers in this file.

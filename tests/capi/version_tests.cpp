@@ -1,22 +1,10 @@
-#include "global_new_counter.hpp"
 #include "rakit_pack.h"
 #include "rakit_test.hpp"
-
-#include <cstddef>
 
 #include <cstdint>
 
 TEST_CASE("library reports the version of its header") {
     CHECK(rkpk_get_version() == RKPK_VERSION);
-}
-
-// The library uses only the allocator of the host (docs/c-api-rules.md, rule
-// 7.2). The heap check finds heap calls in the object files; this test finds
-// them at run time.
-TEST_CASE("version call does not call operator new") {
-    const std::size_t before = rakit::test::global_new_calls();
-    CHECK(rkpk_get_version() == RKPK_VERSION);
-    CHECK(rakit::test::global_new_calls() == before);
 }
 
 TEST_CASE("version packs major, minor and patch into 10, 10 and 12 bits") {

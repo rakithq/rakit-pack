@@ -1,0 +1,13 @@
+# The sounds of the sample.
+
+# "stream" reads the music in parts while it plays. The sample does each read on
+# its loading thread.
+[events.music]
+sounds = ["night_drive.ogg"]
+load = "stream"
+loop = true
+
+# player.css names this event with -rk-sound-press.
+[events.ui_press]
+sounds = ["ui_press.ogg"]
+load = "decoded"

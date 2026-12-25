@@ -75,6 +75,13 @@ Option C.
    tests give fake file states and fake times, so that they need no wait.
 7. In Rakit Pack, the target `rakit_pack_desktop` is a static library with
    the family files only. It has no public desktop API yet.
+   (Amended 2026-12-24: it now has a public API, `rakit_pack_desktop.h`, with
+   the file functions for the operating system in `src/desktop/files.cpp`. It
+   is a library of its own that the build installs. The family files read a
+   whole file only, and Rakit Pack also needs reads at a position from many
+   threads and a "not found" result, so this code is not a family file. The API
+   also has a watch, `src/desktop/loose_file_watch.cpp`, which uses the family watch
+   list with its own stamp function and puts a lock around it.)
 
 ## Consequences
 

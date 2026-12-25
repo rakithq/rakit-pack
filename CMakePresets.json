@@ -49,6 +49,21 @@
       "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
     },
     {
+      "name": "tsan",
+      "displayName": "Debug with the thread sanitizer",
+      "inherits": "base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "RAKIT_SANITIZE": "thread"
+      }
+    },
+    {
+      "name": "screen-sample",
+      "displayName": "Release, with the sample that has a screen and music (needs SDL3)",
+      "inherits": "release",
+      "cacheVariables": { "RAKIT_PACK_BUILD_SCREEN_SAMPLE": "ON" }
+    },
+    {
       "name": "abi",
       "displayName": "Shared library with debug data, for the ABI check",
       "inherits": "base",
@@ -65,18 +80,32 @@
     },
     { "name": "ci-sanitize", "inherits": ["ci", "sanitize"] },
     { "name": "ci-sanitize-msvc", "inherits": ["ci", "sanitize-msvc"] },
-    { "name": "ci-release", "inherits": ["ci", "release"] }
+    { "name": "ci-tsan", "inherits": ["ci", "tsan"] },
+    { "name": "ci-release", "inherits": ["ci", "release"] },
+    { "name": "ci-screen-sample", "inherits": ["ci", "screen-sample"] }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
     { "name": "sanitize", "configurePreset": "sanitize" },
     { "name": "sanitize-msvc", "configurePreset": "sanitize-msvc" },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
+      "targets": ["rakit_pack_thread_tests"]
+    },
     { "name": "abi", "configurePreset": "abi" },
     { "name": "abi-options", "configurePreset": "abi-options" },
     { "name": "ci-sanitize", "configurePreset": "ci-sanitize" },
     { "name": "ci-sanitize-msvc", "configurePreset": "ci-sanitize-msvc" },
-    { "name": "ci-release", "configurePreset": "ci-release" }
+    {
+      "name": "ci-tsan",
+      "configurePreset": "ci-tsan",
+      "targets": ["rakit_pack_thread_tests"]
+    },
+    { "name": "ci-release", "configurePreset": "ci-release" },
+    { "name": "screen-sample", "configurePreset": "screen-sample" },
+    { "name": "ci-screen-sample", "configurePreset": "ci-screen-sample" }
   ],
   "testPresets": [
     {
@@ -89,9 +118,22 @@
     { "name": "release", "inherits": "base", "configurePreset": "release" },
     { "name": "sanitize", "inherits": "base", "configurePreset": "sanitize" },
     { "name": "sanitize-msvc", "inherits": "base", "configurePreset": "sanitize-msvc" },
+    {
+      "name": "tsan",
+      "inherits": "base",
+      "configurePreset": "tsan",
+      "filter": { "include": { "name": "^rakit_pack_thread_tests$" } }
+    },
     { "name": "ci-sanitize", "inherits": "base", "configurePreset": "ci-sanitize" },
     { "name": "ci-sanitize-msvc", "inherits": "base", "configurePreset": "ci-sanitize-msvc" },
-    { "name": "ci-release", "inherits": "base", "configurePreset": "ci-release" }
+    { "name": "ci-tsan", "inherits": "tsan", "configurePreset": "ci-tsan" },
+    { "name": "ci-release", "inherits": "base", "configurePreset": "ci-release" },
+    { "name": "screen-sample", "inherits": "base", "configurePreset": "screen-sample" },
+    {
+      "name": "ci-screen-sample",
+      "inherits": "base",
+      "configurePreset": "ci-screen-sample"
+    }
   ],
   "workflowPresets": [
     {
@@ -111,11 +153,27 @@
       ]
     },
     {
+      "name": "ci-tsan",
+      "steps": [
+        { "type": "configure", "name": "ci-tsan" },
+        { "type": "build", "name": "ci-tsan" },
+        { "type": "test", "name": "ci-tsan" }
+      ]
+    },
+    {
       "name": "ci-release",
       "steps": [
         { "type": "configure", "name": "ci-release" },
         { "type": "build", "name": "ci-release" },
         { "type": "test", "name": "ci-release" }
+      ]
+    },
+    {
+      "name": "ci-screen-sample",
+      "steps": [
+        { "type": "configure", "name": "ci-screen-sample" },
+        { "type": "build", "name": "ci-screen-sample" },
+        { "type": "test", "name": "ci-screen-sample" }
       ]
     }
   ]

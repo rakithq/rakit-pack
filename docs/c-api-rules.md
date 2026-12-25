@@ -16,12 +16,16 @@ Rakit UI) and `RKXX_` is its macro prefix.
 
 1. One main public header per library. The library can add a header for an
    optional part (for example `rakit_<name>_debug.h`), with the same
-   `RKXX_API` macro. Each header compiles as C11 and as C++ with no warnings
+   `RKXX_API` macro. An optional part that is a library of its own (for
+   example the desktop helpers) has its own export macro,
+   `RKXX_<PART>_API`, because a shared build exports it from its own
+   library. Each header compiles as C11 and as C++ with no warnings
    at the project warning level, and the C11 host program includes it.
 2. The main header includes only `<stddef.h>` and `<stdint.h>`. A header
    for an optional part includes only the main header.
 3. All declarations are inside `extern "C"` for C++.
-4. Each exported function has the `RKXX_API` macro.
+4. Each exported function has the `RKXX_API` macro, or the macro of its
+   optional library (rule 1.1).
 5. Macros that a C++ host can expand use `RKXX_U32(x)` (or a similar helper)
    for casts, not C-style casts, so that `-Wold-style-cast` stays quiet.
 6. Each declaration has a Doxygen comment (`@brief`, `@param`, `@return`).
@@ -95,7 +99,19 @@ Rakit UI) and `RKXX_` is its macro prefix.
 2. The library gets all memory from the host allocator in the context
    description, with a memory tag for each allocation. It does not call
    `malloc`, `new` or OS functions in the core.
-3. One thread uses a context at a time. One thread can use many contexts.
+3. Many threads can use a context at the same time
+   ([ADR 0010](adr/0010-many-threads-with-one-context.md); this replaces the
+   family rule "one thread uses a context at a time"):
+   - From many threads at the same time: `rkpk_file_load`, `rkpk_file_release`,
+     `rkpk_file_open`, `rkpk_file_get_size`, `rkpk_file_read`, `rkpk_file_close`
+     and `rkpk_file_list`. No thread closes an open file while another one uses
+     it.
+   - Alone: `rkpk_source_add`, `rkpk_source_remove` and `rkpk_context_destroy`.
+     No other thread uses the context during the call.
+
+   The allocator, the file functions and the lookup callback of the host must
+   work from many threads, too. The library makes no threads and has no locks.
+   One thread can use many contexts.
 
 ## 8. Versions
 

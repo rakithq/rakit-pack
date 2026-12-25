@@ -62,6 +62,14 @@ the library (for example `ui`).
      `std::stable_sort`, `std::stable_partition` or `std::inplace_merge`,
      because they can allocate.
 
+   Rakit Pack adds one header to this list
+   ([ADR 0010](adr/0010-many-threads-with-one-context.md)):
+
+   - `<atomic>`, for lock-free types only. A `static_assert` with
+     `is_always_lock_free` checks each `std::atomic` type that the core uses.
+     Do not use `wait` or `notify`, because they can block, and do not use
+     `std::atomic_ref`, because not all of our compilers have it.
+
    Do not use other headers in the core, for example `<vector>`, `<string>`,
    `<memory>`, `<functional>`, `<format>`, `<print>` or `<iostream>`.
 3. The core gets all memory from the host allocator (c-api-rules.md, rule

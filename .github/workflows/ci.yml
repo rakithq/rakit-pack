@@ -422,8 +422,9 @@ jobs:
       CC: gcc-14
       CXX: g++-14
       # The benchmarks that must not allocate (scripts/compare-benchmarks.py):
-      # "--no-allocation NAME" for each. The example benchmark has none.
-      NO_ALLOCATION: ""
+      # "--no-allocation NAME" for each. A search makes no allocation, and a
+      # load makes one, for the bytes of the file.
+      NO_ALLOCATION: "--no-allocation find_10000_paths"
     steps:
       - uses: actions/checkout@v7
         with:

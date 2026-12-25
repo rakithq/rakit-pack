@@ -18,6 +18,19 @@ holds many game files. The free command-line tool `rakit-pack` makes the packs.
 > [spec of 0.1.0](docs/specs/v0-1-0-files-from-packs.md). Before 1.0, each minor
 > version can break the API.
 
+## Documentation
+
+- [Getting started](docs/getting-started.md): add the library to a CMake project,
+  make a first pack, and load files from it. Then patches, files of the player,
+  loose files during the development, and a release build.
+- [A screen, music and a loading thread](docs/ui-and-audio.md): Rakit UI and Rakit
+  Audio with their files from a pack.
+- [Pack format](docs/pack-format.md): the bytes of a pack.
+- [include/rakit_pack.h](include/rakit_pack.h) and
+  [include/rakit_pack_desktop.h](include/rakit_pack_desktop.h): the full C API, with a
+  comment on each function.
+- [Decisions](docs/adr): the reasons for the design, one file for each decision.
+
 ## Load a file
 
 ```c
@@ -345,8 +358,8 @@ scripts/run-clang-tidy.sh build/clang
 
 ## Benchmarks
 
-The C API benchmarks and the CI compare with the base commit and the last
-release are in [docs/benchmarks.md](docs/benchmarks.md).
+The C API benchmarks, their numbers, and the CI compare with the base commit and the
+last release are in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## ABI check
 
